@@ -22,7 +22,7 @@
         </div>
         <div class="brand-text">
           <strong>ICTC GUARD</strong>
-          <span id="appVersionBadge">AI Surveillance v2.2.0</span>
+          <span id="appVersionBadge">AI Surveillance v2.3.0</span>
         </div>
       </div>
 
@@ -290,6 +290,26 @@
                 <button class="btn btn-primary" onclick="addNewCamera()">+ Thêm Camera</button>
               </div>
             </div>
+            <hr class="sep" />
+            <h4 class="sub-head">Chất lượng & Hiệu năng tối đa Camera</h4>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Độ phân giải ưu tiên</label>
+                <select id="cfgCamRes" class="select-input full">
+                  <option value="max_1080p">Tối đa (Full HD 1080p · MJPG)</option>
+                  <option value="720p">HD 720p (Cân bằng)</option>
+                  <option value="480p">SD 480p (Tiết kiệm CPU)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>FPS mục tiêu / Chất lượng nén JPEG (%)</label>
+                <div class="toolbar-group">
+                  <input type="number" id="cfgCamFps" min="15" max="60" style="width:48%" title="FPS mục tiêu" />
+                  <input type="number" id="cfgJpegQ" min="70" max="98" style="width:48%" title="Chất lượng JPEG %" />
+                </div>
+              </div>
+            </div>
+            <label class="checkbox-row"><input type="checkbox" id="cfgLowlight" /> <span>Tăng cường hình ảnh thiếu sáng / ban đêm (CLAHE)</span></label>
           </div>
 
           <!-- AI & Liveness -->
@@ -452,6 +472,14 @@
               <input type="checkbox" id="cfgAutostart" onchange="toggleAutostart(this.checked)" />
               <span>Tự động khởi động ngầm cùng Windows khi mở máy</span>
             </label>
+            <div class="form-group mt-8">
+              <label>Thư mục lưu dữ liệu trên máy (Ảnh, Clip MP4, Khuôn mặt, DB — đổi xong khởi động lại app)</label>
+              <div class="toolbar-group">
+                <input type="text" id="cfgDataDir" class="text-input" style="flex:1;font-family:var(--font-mono);font-size:12px" />
+                <button class="btn btn-outline" onclick="openDataFolder()">Mở thư mục</button>
+              </div>
+              <div id="storageStatsLine" class="muted-text mt-6">Đang tính dung lượng lưu trữ...</div>
+            </div>
             <div class="toolbar-group mt-8">
               <a class="btn btn-outline" href="/api/system/backup" download>Sao lưu dữ liệu (.ictcbackup)</a>
               <input type="file" id="restoreFile" accept=".ictcbackup,.zip" style="display:none" onchange="uploadRestoreFile(this)" />

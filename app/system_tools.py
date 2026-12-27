@@ -95,3 +95,31 @@ def restore_backup_bytes(raw_zip: bytes) -> tuple[bool, str]:
         return True, "Đã khôi phục toàn bộ dữ liệu khuôn mặt & cấu hình thành công!"
     except Exception as e:
         return False, f"Lỗi khôi phục file sao lưu: {e}"
+
+
+def get_storage_stats() -> dict:
+    """Thong ke dung luong thuc te cua thu muc du lieu tren may."""
+    def _dir_size_mb(p: Path) -> float:
+        if not p.exists():
+            return 0.0
+        total = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        return round(total / (1024 * 1024), 2)
+
+    return {
+        "data_dir": str(DATA_DIR),
+        "total_mb": _dir_size_mb(DATA_DIR),
+        "snapshots_mb": _dir_size_mb(DATA_DIR / "snapshots"),
+        "clips_mb": _dir_size_mb(DATA_DIR / "clips"),
+        "known_faces_mb": _dir_size_mb(DATA_DIR / "known_faces"),
+    }
+
+
+def open_data_folder_in_explorer() -> tuple[bool, str]:
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(DATA_DIR))
+            return True, f"Đã mở thư mục dữ liệu: {DATA_DIR}"
+        return False, "Chỉ hỗ trợ mở File Explorer trên Windows."
+    except Exception as e:
+        return False, f"Không mở được thư mục: {e}"

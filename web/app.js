@@ -203,7 +203,7 @@ function renderCameraGrid() {
               ${c.roi_polygon && c.roi_polygon.length >= 3 ? '<span class="pill pill-info">ROI Active</span>' : ""}
             </div>
             <div class="cam-tile-meta">
-              <span>${c.fps} FPS</span>
+              <span>${c.resolution || "HD"} · ${c.fps} FPS</span>
               <button class="btn-sm" onclick="toggleCamHud(${c.id}, ${!c.hud_enabled})">HUD: ${c.hud_enabled ? "ON" : "OFF"}</button>
             </div>
           </div>
@@ -659,6 +659,12 @@ async function loadSettings() {
   const res = await fetch("/api/settings");
   const s = await res.json();
   document.getElementById("cfgThreshold").value = s.FACE_MATCH_THRESHOLD;
+  document.getElementById("cfgCamRes").value = s.CAMERA_RESOLUTION || "max_1080p";
+  document.getElementById("cfgCamFps").value = s.CAMERA_TARGET_FPS || 30;
+  document.getElementById("cfgJpegQ").value = s.STREAM_JPEG_QUALITY || 92;
+  document.getElementById("cfgLowlight").checked = Boolean(s.CAMERA_ENHANCE_LOWLIGHT);
+  document.getElementById("cfgDataDir").value = s.DATA_DIR || "";
+  loadStorageStats();
   document.getElementById("cfgCooldown").value = s.ALERT_COOLDOWN_SECONDS;
   document.getElementById("cfgConfirmFrames").value = s.STRANGER_CONFIRM_FRAMES;
   document.getElementById("cfgAiProvider").value = s.AI_PROVIDER;
@@ -698,6 +704,11 @@ async function loadSettings() {
 
 async function saveSettings() {
   const payload = {
+    DATA_DIR: document.getElementById("cfgDataDir").value.trim(),
+    CAMERA_RESOLUTION: document.getElementById("cfgCamRes").value,
+    CAMERA_TARGET_FPS: document.getElementById("cfgCamFps").value,
+    STREAM_JPEG_QUALITY: document.getElementById("cfgJpegQ").value,
+    CAMERA_ENHANCE_LOWLIGHT: document.getElementById("cfgLowlight").checked,
     FACE_MATCH_THRESHOLD: document.getElementById("cfgThreshold").value,
     ALERT_COOLDOWN_SECONDS: document.getElementById("cfgCooldown").value,
     STRANGER_CONFIRM_FRAMES: document.getElementById("cfgConfirmFrames").value,
@@ -866,6 +877,22 @@ async function toggleAutostart(enabled) {
   });
   const data = await res.json();
   showToast(data.message || "Đã cập nhật khởi động cùng Windows.", res.ok ? "safe" : "danger");
+}
+
+async function loadStorageStats() {
+  try {
+    const st = await fetch("/api/system/storage").then((r) => r.json());
+    const el = document.getElementById("storageStatsLine");
+    if (el) {
+      el.textContent = `Đang lưu tại: ${st.data_dir} · Tổng: ${st.total_mb} MB (Ảnh: ${st.snapshots_mb} MB · Clip MP4: ${st.clips_mb} MB · Khuôn mặt: ${st.known_faces_mb} MB)`;
+    }
+  } catch (_) {}
+}
+
+async function openDataFolder() {
+  const res = await fetch("/api/system/open-data-dir", { method: "POST" });
+  const d = await res.json();
+  showToast(d.message || d.detail || "Đã mở thư mục dữ liệu.", res.ok ? "safe" : "danger");
 }
 
 async function uploadRestoreFile(input) {

@@ -1,5 +1,11 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [2.3.0] - 2026-12-27
+### Hiệu năng Camera tối đa & Lưu dữ liệu trực tiếp tại thư mục máy
+- **Kiến trúc Đa luồng Tách biệt (Decoupled Capture + Async AI Thread)**: Luồng thu hình camera chạy hết công suất gốc (Full HD 1080p / MJPG / 30–60 FPS, `CAP_PROP_BUFFERSIZE=1`) không bao giờ bị giật/khựng khi AI đang nhận diện.
+- **Tối ưu RTSP Độ trễ siêu thấp (`TCP + nobuffer + low_delay`)**, chất lượng nén MJPEG HD (`92%`), ảnh chụp bằng chứng `95%`, Clip sự kiện HD `960x540 @ 12 FPS`, và công tắc **Tăng cường hình ảnh thiếu sáng ban đêm (CLAHE)**.
+- **Lưu toàn bộ dữ liệu tại thư mục máy người dùng**: Bản cài đặt mặc định lưu tại `Documents\ICTC_Camera_Data` (tách biệt khỏi thư mục cài phần mềm, cho phép đổi sang ổ `D:\...` trong Cấu hình), hiển thị dung lượng thực tế và có nút **1-Click Mở thư mục dữ liệu** trong Windows Explorer.
+
 ## [2.2.1] - 2026-12-27
 ### Sửa lỗi quan trọng (Hotfix Desktop Windows)
 - **Khắc phục lỗi `127.0.0.1 refused to connect` trên bản cài đặt `.exe` (`--noconsole`)**: Chuyển hướng `sys.stdout`/`sys.stderr` sang `data/app.log` và cấu hình `uvicorn.Config(..., log_config=None)` để máy chủ điều khiển nội bộ khởi chạy ổn định 100% trong cửa sổ Desktop `pywebview`.

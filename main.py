@@ -20,7 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from app.camera_manager import CameraManager
 from app.config import BASE_DIR, CLIPS_DIR, EMAP_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
 from app.licensing import activate_license_key, get_license_status
-from app.system_tools import create_backup_bytes, get_autostart_enabled, restore_backup_bytes, set_autostart_enabled
+from app.system_tools import (
+    create_backup_bytes,
+    get_autostart_enabled,
+    get_storage_stats,
+    open_data_folder_in_explorer,
+    restore_backup_bytes,
+    set_autostart_enabled,
+)
 from app.updater import check_github_update, get_update_progress, start_download_and_install_async
 from app.version import APP_VERSION
 from app.database import (
@@ -218,7 +225,7 @@ def _mjpeg_generator(camera_id: int | None):
             jpg = worker.get_jpeg_bytes()
             if jpg:
                 yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-        time.sleep(0.045)
+        time.sleep(0.028)
 
 
 @app.get("/api/stream")
@@ -685,6 +692,19 @@ async def api_restore_backup(file: UploadFile = File(...)):
     return {"ok": True, "message": msg}
 
 
+@app.get("/api/system/storage")
+def api_get_storage():
+    return get_storage_stats()
+
+
+@app.post("/api/system/open-data-dir")
+def api_open_data_dir():
+    ok, msg = open_data_folder_in_explorer()
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "message": msg}
+
+
 @app.get("/api/audit")
 def api_list_audit():
     return list_audit_logs(80)
@@ -737,12 +757,16 @@ def api_get_settings():
 def api_save_settings(payload: dict):
     old_src = str(settings.camera_source)
     old_name = settings.camera_name
+    old_res = settings.camera_resolution
+    old_fps = settings.camera_target_fps
     settings.save_to_env(payload)
-    # Dong bo camera chinh neu nguoi dung sua CAMERA_SOURCE / CAMERA_NAME
     cams = list_cameras()
     if cams and (str(settings.camera_source) != old_src or settings.camera_name != old_name):
         update_camera(cams[0]["id"], {"source": str(settings.camera_source), "name": settings.camera_name})
         camera_manager.sync_from_db()
+    elif settings.camera_resolution != old_res or settings.camera_target_fps != old_fps:
+        camera_manager.restart_all()
+    log_audit("SAVE_SETTINGS", "Cập nhật cấu hình hệ thống & chất lượng camera")
     return {"ok": True}
 
 

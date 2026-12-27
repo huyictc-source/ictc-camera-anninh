@@ -14,7 +14,24 @@ WEB_DIR = BUNDLE_DIR / "web"
 ENV_PATH = BASE_DIR / ".env"
 load_dotenv(ENV_PATH)
 
-DATA_DIR = BASE_DIR / "data"
+
+def _resolve_data_dir() -> Path:
+    """
+    Uu tien thu muc du lieu tren may do nguoi dung cau hinh (DATA_DIR trong .env).
+    - Khi chay ban cai dat (.exe): mac dinh luu tai Documents\ICTC_Camera_Data de nguoi dung de mo/sao luu
+      va tach biet hoan toan voi thu muc cai dat chuong trinh.
+    - Khi chay ma nguon dev: mac dinh luu tai <project>\data (hoac DATA_DIR neu dat).
+    """
+    custom = os.getenv("DATA_DIR", "").strip()
+    if custom:
+        return Path(custom).expanduser().resolve()
+    if getattr(sys, "frozen", False):
+        docs = Path.home() / "Documents" / "ICTC_Camera_Data"
+        return docs
+    return BASE_DIR / "data"
+
+
+DATA_DIR = _resolve_data_dir()
 KNOWN_FACES_DIR = DATA_DIR / "known_faces"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"
 CLIPS_DIR = DATA_DIR / "clips"
@@ -44,6 +61,13 @@ class Settings:
         raw_src = os.getenv("CAMERA_SOURCE", "0").strip()
         self.camera_source = int(raw_src) if raw_src.isdigit() else raw_src
         self.camera_name = os.getenv("CAMERA_NAME", "Phòng làm việc")
+        self.data_dir = str(DATA_DIR)
+
+        # Camera Max Quality & Performance
+        self.camera_resolution = os.getenv("CAMERA_RESOLUTION", "max_1080p").strip().lower()  # max_1080p | 720p | 480p
+        self.camera_target_fps = int(os.getenv("CAMERA_TARGET_FPS", "30"))
+        self.stream_jpeg_quality = int(os.getenv("STREAM_JPEG_QUALITY", "92"))
+        self.camera_enhance_lowlight = _as_bool(os.getenv("CAMERA_ENHANCE_LOWLIGHT"), False)
 
         # AI & Recognition
         self.face_match_threshold = float(os.getenv("FACE_MATCH_THRESHOLD", "0.45"))
@@ -52,7 +76,7 @@ class Settings:
         self.liveness_enabled = _as_bool(os.getenv("LIVENESS_ENABLED"), True)
         self.liveness_threshold = float(os.getenv("LIVENESS_THRESHOLD", "0.52"))
         self.yolo_enabled = _as_bool(os.getenv("YOLO_ENABLED"), True)
-        self.ai_provider = os.getenv("AI_PROVIDER", "auto").strip().lower()  # auto | cpu | directml | cuda
+        self.ai_provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
 
         # Advanced AI: Person No-Face, Loitering, Fire/Smoke, VLM Context
         self.person_no_face_enabled = _as_bool(os.getenv("PERSON_NO_FACE_ENABLED"), True)
@@ -61,7 +85,7 @@ class Settings:
         self.fire_smoke_enabled = _as_bool(os.getenv("FIRE_SMOKE_ENABLED"), True)
 
         self.vlm_enabled = _as_bool(os.getenv("VLM_ENABLED"), False)
-        self.vlm_provider = os.getenv("VLM_PROVIDER", "gemini").strip().lower()  # gemini | openai_compat
+        self.vlm_provider = os.getenv("VLM_PROVIDER", "gemini").strip().lower()
         self.vlm_api_key = os.getenv("VLM_API_KEY", "").strip()
         self.vlm_model = os.getenv("VLM_MODEL", "gemini-2.5-flash").strip()
         self.vlm_endpoint = os.getenv("VLM_ENDPOINT", "http://127.0.0.1:11434/v1/chat/completions").strip()
@@ -72,7 +96,7 @@ class Settings:
         self.zalo_access_token = os.getenv("ZALO_ACCESS_TOKEN", "").strip()
         self.zalo_recipient_id = os.getenv("ZALO_RECIPIENT_ID", "").strip()
 
-        # Alerting: Telegram (2-way capable)
+        # Alerting: Telegram
         self.telegram_enabled = _as_bool(os.getenv("TELEGRAM_ENABLED"), False)
         self.telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         self.telegram_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -99,8 +123,13 @@ class Settings:
 
     def to_dict(self) -> dict:
         return {
+            "DATA_DIR": os.getenv("DATA_DIR", "").strip() or str(DATA_DIR),
             "CAMERA_SOURCE": str(self.camera_source),
             "CAMERA_NAME": self.camera_name,
+            "CAMERA_RESOLUTION": self.camera_resolution,
+            "CAMERA_TARGET_FPS": self.camera_target_fps,
+            "STREAM_JPEG_QUALITY": self.stream_jpeg_quality,
+            "CAMERA_ENHANCE_LOWLIGHT": self.camera_enhance_lowlight,
             "FACE_MATCH_THRESHOLD": self.face_match_threshold,
             "ALERT_COOLDOWN_SECONDS": self.alert_cooldown_seconds,
             "STRANGER_CONFIRM_FRAMES": self.stranger_confirm_frames,
