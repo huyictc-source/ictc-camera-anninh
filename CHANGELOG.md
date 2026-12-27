@@ -1,5 +1,10 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [3.1.1] - 2026-12-27
+### Tinh chỉnh Giao diện & Trải nghiệm Cập nhật
+- **Ẩn chữ GitHub hoàn toàn trên giao diện**: Tự động kiểm tra bản mới ngầm khi khởi động; chỉ hiển thị nút nổi bật **`Có phiên bản mới vX.Y.Z · Cập nhật`** khi thực sự có bản phát hành mới — click vào để cập nhật tự động 1-Click.
+- **Tối ưu kích thước Popup cảnh báo Windows** (`420x188`) chống cắt chữ trên màn hình có tỷ lệ phóng lớn 125%–150%.
+
 ## [3.1.0] - 2026-12-27
 ### AI Hành vi Khẩn cấp & Giám sát Kỷ luật Công vụ (`BehaviorAIEngine`)
 - **Phát hiện Người ngất xỉu / Té ngã đột ngột (`fall_detected`)**: Phân tích tỷ lệ khung người nằm ngang, tốc độ tụt độ cao đầu và xác thực trạng thái bất động theo thời gian (`FALL_CONFIRM_SECONDS`), tự bật còi khẩn cấp & giọng đọc hỗ trợ y tế.

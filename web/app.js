@@ -821,10 +821,50 @@ async function triggerSiren() {
   showToast("Đã kích hoạt còi báo động tại máy trực!", "danger");
 }
 
+async function silentCheckUpdate() {
+  try {
+    const res = await fetch("/api/update/check");
+    const d = await res.json();
+    latestUpdateInfo = d;
+    const btn = document.getElementById("btnSidebarUpdate");
+    if (btn && d.has_update && d.latest_version) {
+      btn.textContent = `Có phiên bản mới v${d.latest_version} · Cập nhật`;
+      btn.classList.remove("hidden");
+    } else if (btn) {
+      btn.classList.add("hidden");
+    }
+  } catch (_) {}
+}
+
+function openUpdateAndStart() {
+  if (!latestUpdateInfo || !latestUpdateInfo.has_update) {
+    checkAppUpdate();
+    return;
+  }
+  const d = latestUpdateInfo;
+  openModal("updateModal");
+  document.getElementById("updTitle").textContent = `Có phiên bản mới v${d.latest_version}`;
+  document.getElementById("updMessage").textContent = "Nhấn Cập nhật ngay để tự động tải và cài đặt phiên bản mới (giữ nguyên toàn bộ dữ liệu).";
+  if (d.release_notes) {
+    const notes = document.getElementById("updNotes");
+    notes.textContent = d.release_notes;
+    notes.classList.remove("hidden");
+  }
+  document.getElementById("updProgressWrap").classList.add("hidden");
+  if (d.download_url) {
+    document.getElementById("btnAutoInstall").classList.remove("hidden");
+    document.getElementById("btnOpenRelease").classList.add("hidden");
+  } else if (d.release_url) {
+    const link = document.getElementById("btnOpenRelease");
+    link.href = d.release_url;
+    link.classList.remove("hidden");
+  }
+}
+
 async function checkAppUpdate() {
   openModal("updateModal");
   document.getElementById("updTitle").textContent = "Đang kiểm tra bản cập nhật...";
-  document.getElementById("updMessage").textContent = "Đang kết nối GitHub Releases của ICTC...";
+  document.getElementById("updMessage").textContent = "Đang kết nối máy chủ cập nhật ICTC...";
   document.getElementById("updNotes").classList.add("hidden");
   document.getElementById("updProgressWrap").classList.add("hidden");
   document.getElementById("btnAutoInstall").classList.add("hidden");
@@ -835,7 +875,7 @@ async function checkAppUpdate() {
     const d = await res.json();
     latestUpdateInfo = d;
     document.getElementById("updTitle").textContent = d.has_update
-      ? `Có phiên bản mới: v${d.latest_version}`
+      ? `Có phiên bản mới v${d.latest_version}`
       : `Phiên bản hiện tại: v${d.current_version}`;
     document.getElementById("updMessage").textContent = d.message;
     if (d.release_notes) {
@@ -843,16 +883,11 @@ async function checkAppUpdate() {
       notes.textContent = d.release_notes;
       notes.classList.remove("hidden");
     }
-    if (d.release_url) {
-      const link = document.getElementById("btnOpenRelease");
-      link.href = d.release_url;
-      link.classList.remove("hidden");
-    }
     if (d.has_update && d.download_url) {
       document.getElementById("btnAutoInstall").classList.remove("hidden");
     }
   } catch (_) {
-    document.getElementById("updMessage").textContent = "Không thể kết nối máy chủ GitHub.";
+    document.getElementById("updMessage").textContent = "Không thể kết nối máy chủ cập nhật.";
   }
 }
 
@@ -1098,7 +1133,7 @@ async function loadProModulesStatus() {
       ? `Đang chạy WebRTC tại ${g2.ui_url}`
       : g2.installed
       ? "Đã cài đặt (chưa chạy)"
-      : "Chưa cài đặt · Tải 1-Click từ GitHub";
+      : "Chưa cài đặt · Tải & cài đặt 1-Click";
   } catch (_) {}
 }
 
@@ -1189,5 +1224,7 @@ loadStatus();
 loadCameras();
 loadEvents();
 loadAnalytics();
+silentCheckUpdate();
 setInterval(loadStatus, 5000);
 setInterval(loadAnalytics, 20000);
+setInterval(silentCheckUpdate, 1800000);

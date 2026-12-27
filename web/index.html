@@ -22,7 +22,7 @@
         </div>
         <div class="brand-text">
           <strong>ICTC GUARD</strong>
-          <span id="appVersionBadge">AI Surveillance v3.1.0</span>
+          <span id="appVersionBadge">AI Surveillance v3.1.1</span>
         </div>
       </div>
 
@@ -69,7 +69,7 @@
             <span id="sidebarLicBadge" class="pill pill-info">TRIAL</span>
             <button class="btn-link" onclick="switchView('settings')">Bản quyền</button>
           </div>
-          <button class="btn-sm mt-8" style="width:100%;" onclick="checkAppUpdate()">Kiểm tra cập nhật (GitHub)</button>
+          <button id="btnSidebarUpdate" class="btn-update-pill hidden mt-8" style="width:100%;" onclick="openUpdateAndStart()">Có phiên bản mới · Cập nhật</button>
         </div>
       </div>
     </aside>
@@ -698,8 +698,8 @@
         <div id="updProgressText" class="muted-text mt-6">Đang chuẩn bị...</div>
       </div>
       <div class="modal-actions">
-        <button id="btnAutoInstall" class="btn btn-primary hidden" onclick="startAutoUpdate()">Tải & Cập nhật tự động</button>
-        <a id="btnOpenRelease" class="btn btn-outline hidden" target="_blank">Mở trang GitHub Release</a>
+        <button id="btnAutoInstall" class="btn btn-primary hidden" onclick="startAutoUpdate()">Cập nhật ngay</button>
+        <a id="btnOpenRelease" class="btn btn-outline hidden" target="_blank">Tải thủ công</a>
         <button class="btn btn-outline" onclick="closeModal('updateModal')">Đóng</button>
       </div>
     </div>

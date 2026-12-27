@@ -82,10 +82,10 @@ def _show_windows_popup(ev: dict, server_url: str):
         root.attributes("-topmost", True)
         root.configure(bg="#111a2e")
 
-        w, h = 390, 175
+        w, h = 420, 188
         sw = root.winfo_screenwidth()
         sh = root.winfo_screenheight()
-        root.geometry(f"{w}x{h}+{sw - w - 18}+{sh - h - 54}")
+        root.geometry(f"{w}x{h}+{max(10, sw - w - 24)}+{max(10, sh - h - 68)}")
 
         border = tk.Frame(root, bg="#ef4444", padx=2, pady=2)
         border.pack(fill="both", expand=True)
