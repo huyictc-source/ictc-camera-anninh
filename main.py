@@ -1,0 +1,609 @@
+import asyncio
+import csv
+import ctypes
+import io
+import json
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+import uvicorn
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.camera_manager import CameraManager
+from app.config import BASE_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
+from app.updater import check_github_update
+from app.version import APP_VERSION
+from app.database import (
+    add_camera,
+    add_known_person,
+    add_person_sample,
+    cleanup_old_events,
+    delete_camera,
+    delete_known_person,
+    get_analytics_summary,
+    get_camera,
+    get_event,
+    init_db,
+    list_cameras,
+    list_known_persons,
+    list_recent_events,
+    log_security_event,
+    update_camera,
+    update_event_ai_summary,
+    update_event_status,
+    update_known_person,
+)
+from app.detector import SecurityVisionEngine
+from app.vlm_analyzer import analyze_event_image
+from app.notifier import (
+    TelegramTwoWayWorker,
+    build_alert_caption,
+    dispatch_alert_async,
+    play_windows_alert_sound,
+    send_telegram_alert,
+    send_zalo_bot_alert,
+)
+
+# Dinh danh AppUserModelID rieng tren Windows Taskbar
+if sys.platform == "win32":
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ICTC.CameraAnNinh.AIGuard.2.0")
+    except Exception:
+        pass
+
+init_db()
+
+# Tu dong don dep snapshot cu theo Retention Policy khi khoi dong
+for old_file in cleanup_old_events(settings.retention_days):
+    try:
+        p = SNAPSHOTS_DIR / old_file
+        if p.exists():
+            p.unlink()
+    except Exception:
+        pass
+
+app = FastAPI(title="ICTC Camera An Ninh AI", version=APP_VERSION)
+vision_engine = SecurityVisionEngine()
+
+
+class WebSocketHub:
+    def __init__(self):
+        self.clients: set[WebSocket] = set()
+        self.loop: asyncio.AbstractEventLoop | None = None
+
+    async def connect(self, ws: WebSocket):
+        await ws.accept()
+        self.loop = asyncio.get_running_loop()
+        self.clients.add(ws)
+
+    def disconnect(self, ws: WebSocket):
+        self.clients.discard(ws)
+
+    def broadcast_threadsafe(self, payload: dict):
+        if not self.clients or self.loop is None:
+            return
+        msg = json.dumps(payload, ensure_ascii=False)
+
+        async def _send_all():
+            dead = []
+            for ws in list(self.clients):
+                try:
+                    await ws.send_text(msg)
+                except Exception:
+                    dead.append(ws)
+            for ws in dead:
+                self.clients.discard(ws)
+
+        try:
+            asyncio.run_coroutine_threadsafe(_send_all(), self.loop)
+        except Exception:
+            pass
+
+
+ws_hub = WebSocketHub()
+_desktop_listeners: list[Callable[[dict], None]] = []
+
+
+def register_desktop_alert_listener(cb: Callable[[dict], None]):
+    _desktop_listeners.append(cb)
+
+
+def _on_vlm_summary_ready(event_id: int, summary: str):
+    update_event_ai_summary(event_id, summary)
+    ws_hub.broadcast_threadsafe({
+        "type": "event_updated",
+        "data": {"id": event_id, "ai_summary": summary},
+    })
+
+
+def _on_camera_event(ev: dict):
+    # 1. Dispatch external alerts (Zalo, Telegram, TTS, VLM, ICTC Webhook)
+    if ev.get("is_stranger") and ev.get("notify"):
+        dispatch_alert_async(
+            event_id=ev["event_id"],
+            track_id=ev["track_id"],
+            camera_name=ev["camera_name"],
+            similarity_pct=ev["similarity"],
+            snapshot_path=ev["snapshot_path"],
+            camera_id=ev["camera_id"],
+            event_type=ev["event_type"],
+            person_name=ev["person_name"],
+            liveness_pct=ev.get("liveness_score", 100.0),
+            on_vlm_summary=_on_vlm_summary_ready,
+        )
+
+    # 2. Push real-time event to Web UI via WebSocket
+    ws_payload = {
+        "type": "security_event",
+        "data": {
+            "id": ev["event_id"],
+            "camera_id": ev["camera_id"],
+            "camera_name": ev["camera_name"],
+            "track_id": ev["track_id"],
+            "person_name": ev["person_name"],
+            "event_type": ev["event_type"],
+            "is_stranger": ev["is_stranger"],
+            "similarity": ev["similarity"],
+            "liveness_score": ev.get("liveness_score", 100.0),
+            "snapshot_file": ev["snapshot_file"],
+            "face_crop_file": ev["face_crop_file"],
+            "created_at": datetime.now().strftime("%H:%M:%S %d/%m/%Y"),
+            "status": "new",
+        },
+    }
+    ws_hub.broadcast_threadsafe(ws_payload)
+
+    # 3. Notify Desktop Popup listener if stranger/spoof/blacklist
+    if ev.get("is_stranger") and ev.get("notify") and settings.desktop_popup_enabled:
+        for cb in _desktop_listeners:
+            try:
+                cb(ev)
+            except Exception:
+                pass
+
+
+camera_manager = CameraManager(vision_engine, on_event=_on_camera_event)
+
+# Lang nghe phan hoi 2 chieu Telegram neu bat
+telegram_two_way = TelegramTwoWayWorker(
+    on_ack=lambda eid: update_event_status(eid, "acknowledged"),
+    on_snooze=lambda cid, mins: (camera_manager.get_worker(cid).snooze(mins) if camera_manager.get_worker(cid) else None),
+    on_siren=lambda cid: threading.Thread(target=play_windows_alert_sound, kwargs={"siren": True}, daemon=True).start(),
+)
+
+app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+app.mount("/snapshots", StaticFiles(directory=str(SNAPSHOTS_DIR)), name="snapshots")
+app.mount("/known_faces", StaticFiles(directory=str(KNOWN_FACES_DIR)), name="known_faces")
+
+
+@app.get("/")
+def index():
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.websocket("/ws/events")
+async def ws_events(ws: WebSocket):
+    await ws_hub.connect(ws)
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        ws_hub.disconnect(ws)
+    except Exception:
+        ws_hub.disconnect(ws)
+
+
+# ================= STREAMING & CAMERAS =================
+
+def _mjpeg_generator(camera_id: int | None):
+    while True:
+        worker = camera_manager.get_worker(camera_id)
+        if worker is not None:
+            jpg = worker.get_jpeg_bytes()
+            if jpg:
+                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+        time.sleep(0.045)
+
+
+@app.get("/api/stream")
+def video_stream_primary():
+    return StreamingResponse(_mjpeg_generator(None), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/cameras/{camera_id}/stream")
+def video_stream_by_camera(camera_id: int):
+    return StreamingResponse(_mjpeg_generator(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/cameras")
+def api_list_cameras():
+    return camera_manager.status_list()
+
+
+@app.post("/api/cameras")
+def api_add_camera(payload: dict):
+    name = (payload.get("name") or "").strip()
+    source = str(payload.get("source") or "").strip()
+    sub_source = str(payload.get("sub_source") or "").strip()
+    if not name or not source:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tên camera và nguồn video (0 hoặc rtsp://...).")
+    cam_id = add_camera(name=name, source=source, sub_source=sub_source, enabled=bool(payload.get("enabled", True)))
+    camera_manager.sync_from_db()
+    return {"ok": True, "id": cam_id}
+
+
+@app.put("/api/cameras/{camera_id}")
+def api_update_camera(camera_id: int, payload: dict):
+    if not get_camera(camera_id):
+        raise HTTPException(status_code=404, detail="Không tìm thấy camera.")
+    update_camera(camera_id, payload)
+    camera_manager.sync_from_db()
+    return {"ok": True}
+
+
+@app.delete("/api/cameras/{camera_id}")
+def api_delete_camera(camera_id: int):
+    cams = list_cameras()
+    if len(cams) <= 1:
+        raise HTTPException(status_code=400, detail="Hệ thống cần giữ lại ít nhất 1 camera.")
+    delete_camera(camera_id)
+    camera_manager.sync_from_db()
+    return {"ok": True}
+
+
+@app.post("/api/cameras/{camera_id}/roi")
+def api_save_camera_roi(camera_id: int, payload: dict):
+    pts = payload.get("roi_polygon", [])
+    if not isinstance(pts, list):
+        raise HTTPException(status_code=400, detail="Dữ liệu đa giác ROI không hợp lệ.")
+    update_camera(camera_id, {"roi_polygon": pts})
+    camera_manager.sync_from_db()
+    return {"ok": True, "points": len(pts)}
+
+
+@app.post("/api/cameras/{camera_id}/snooze")
+def api_snooze_camera(camera_id: int, payload: dict | None = None):
+    minutes = int((payload or {}).get("minutes", 15))
+    worker = camera_manager.get_worker(camera_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Không tìm thấy camera.")
+    if minutes <= 0:
+        worker.clear_snooze()
+    else:
+        worker.snooze(minutes)
+    return {"ok": True, "snoozed": worker.is_snoozed()}
+
+
+@app.post("/api/cameras/{camera_id}/hud")
+def api_toggle_hud(camera_id: int, payload: dict):
+    worker = camera_manager.get_worker(camera_id)
+    if not worker:
+        raise HTTPException(status_code=404, detail="Không tìm thấy camera.")
+    worker.hud_enabled = bool(payload.get("enabled", True))
+    return {"ok": True, "hud_enabled": worker.hud_enabled}
+
+
+@app.post("/api/snooze-all")
+def api_snooze_all(payload: dict | None = None):
+    minutes = int((payload or {}).get("minutes", 15))
+    camera_manager.snooze_all(minutes)
+    return {"ok": True, "minutes": minutes}
+
+
+@app.post("/api/siren")
+def api_trigger_siren():
+    threading.Thread(target=play_windows_alert_sound, kwargs={"siren": True}, daemon=True).start()
+    return {"ok": True}
+
+
+# ================= STATUS & ANALYTICS =================
+
+@app.get("/api/status")
+def api_status():
+    cams = camera_manager.status_list()
+    primary = cams[0] if cams else {"name": settings.camera_name, "fps": 0.0, "connected": False}
+    summary = get_analytics_summary(days=7)
+    return {
+        "version": APP_VERSION,
+        "engine_mode": vision_engine.mode,
+        "execution_provider": vision_engine.execution_provider,
+        "liveness_engine": vision_engine.liveness.engine,
+        "liveness_enabled": settings.liveness_enabled,
+        "fire_smoke_enabled": settings.fire_smoke_enabled,
+        "fire_smoke_engine": vision_engine.fire_smoke.engine,
+        "loitering_enabled": settings.loitering_enabled,
+        "loitering_seconds": settings.loitering_seconds,
+        "vlm_enabled": settings.vlm_enabled,
+        "camera_name": primary["name"],
+        "fps": primary["fps"],
+        "cameras_total": len(cams),
+        "cameras_online": sum(1 for c in cams if c["connected"]),
+        "unread_alerts": summary["unread_alerts"],
+        "today_strangers": summary["today_strangers"],
+        "today_known": summary["today_known"],
+        "known_total": summary["known_total"],
+    }
+
+
+@app.get("/api/analytics/summary")
+def api_analytics_summary(days: int = Query(7, ge=1, le=90)):
+    return get_analytics_summary(days=days)
+
+
+@app.get("/api/analytics/export")
+def api_export_csv():
+    events = list_recent_events(limit=500)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ID", "Thời gian", "Camera", "Loại sự kiện", "Đối tượng", "Độ tương đồng (%)", "Liveness (%)", "Dừng (s)", "Mô tả AI (VLM)", "Trạng thái", "Kênh cảnh báo"])
+    for ev in events:
+        writer.writerow([
+            ev["id"],
+            ev["created_at"],
+            ev["camera_name"],
+            ev["event_type"],
+            ev["person_name"],
+            ev["similarity"],
+            ev["liveness_score"],
+            ev.get("dwell_seconds", 0),
+            ev.get("ai_summary", ""),
+            ev["status"],
+            ev["notified_channels"],
+        ])
+    # UTF-8 BOM de Excel mo tieng Viet khong bi loi font
+    content = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="ictc_security_report_{stamp}.csv"'},
+    )
+
+
+# ================= KNOWN PERSONS (MULTI-EMBEDDING & CATEGORIES) =================
+
+@app.get("/api/known")
+def api_list_known():
+    return list_known_persons(include_embeddings=False)
+
+
+@app.patch("/api/known/{person_id}")
+def api_update_known(person_id: int, payload: dict):
+    update_known_person(
+        person_id,
+        name=payload.get("name"),
+        role=payload.get("role"),
+        category=payload.get("category"),
+    )
+    vision_engine.reload_known_faces()
+    return {"ok": True}
+
+
+@app.delete("/api/known/{person_id}")
+def api_delete_known(person_id: int):
+    delete_known_person(person_id)
+    vision_engine.reload_known_faces()
+    return {"ok": True}
+
+
+@app.post("/api/enroll")
+async def api_enroll(
+    name: str = Form(...),
+    role: str = Form("Nhân sự"),
+    category: str = Form("staff"),
+    camera_id: int | None = Form(None),
+    photo: UploadFile | None = File(None),
+):
+    if photo is not None and photo.filename:
+        raw = await photo.read()
+        arr = np.frombuffer(raw, np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    else:
+        worker = camera_manager.get_worker(camera_id)
+        img = worker.get_raw_frame() if worker else None
+
+    if img is None:
+        raise HTTPException(status_code=400, detail="Không đọc được hình ảnh từ Camera hoặc file tải lên.")
+
+    emb, crop = vision_engine.extract_single_embedding(img)
+    if emb is None or crop is None:
+        raise HTTPException(status_code=400, detail="Không phát hiện thấy khuôn mặt rõ nét trong khung hình!")
+
+    filename = f"known_{int(time.time() * 1000)}.jpg"
+    cv2.imwrite(str(KNOWN_FACES_DIR / filename), crop)
+
+    person_id = add_known_person(name=name, role=role, image_path=filename, embedding=emb, category=category)
+    vision_engine.reload_known_faces()
+    return {"ok": True, "id": person_id, "name": name, "category": category}
+
+
+@app.post("/api/known/{person_id}/samples")
+async def api_add_person_sample(
+    person_id: int,
+    camera_id: int | None = Form(None),
+    photo: UploadFile | None = File(None),
+):
+    if photo is not None and photo.filename:
+        raw = await photo.read()
+        arr = np.frombuffer(raw, np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    else:
+        worker = camera_manager.get_worker(camera_id)
+        img = worker.get_raw_frame() if worker else None
+
+    if img is None:
+        raise HTTPException(status_code=400, detail="Không đọc được hình ảnh.")
+
+    emb, crop = vision_engine.extract_single_embedding(img)
+    if emb is None or crop is None:
+        raise HTTPException(status_code=400, detail="Không tìm thấy khuôn mặt rõ nét để thêm mẫu!")
+
+    filename = f"sample_{person_id}_{int(time.time() * 1000)}.jpg"
+    cv2.imwrite(str(KNOWN_FACES_DIR / filename), crop)
+    add_person_sample(person_id, filename, emb)
+    vision_engine.reload_known_faces()
+    return {"ok": True}
+
+
+# ================= EVENTS & 1-CLICK ENROLL =================
+
+@app.get("/api/events")
+def api_events(
+    limit: int = Query(50, ge=1, le=200),
+    event_type: str = Query("all"),
+    camera_id: int | None = Query(None),
+    status: str = Query("all"),
+    q: str | None = Query(None),
+):
+    return list_recent_events(limit=limit, event_type=event_type, camera_id=camera_id, status=status, query=q)
+
+
+@app.patch("/api/events/{event_id}/status")
+def api_update_event_status(event_id: int, payload: dict):
+    st = payload.get("status", "acknowledged")
+    update_event_status(event_id, st)
+    return {"ok": True, "status": st}
+
+
+@app.post("/api/events/{event_id}/analyze")
+def api_analyze_event_vlm(event_id: int):
+    """Phan tich thu cong anh bang chung bang AI Vision (VLM) theo yeu cau."""
+    ev = get_event(event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện.")
+    snap_file = ev.get("snapshot_file") or ev.get("face_crop_file")
+    if not snap_file:
+        raise HTTPException(status_code=400, detail="Sự kiện không có ảnh bằng chứng.")
+    ok, result = analyze_event_image(
+        SNAPSHOTS_DIR / snap_file,
+        event_type=ev.get("event_type", "stranger"),
+        camera_name=ev.get("camera_name", ""),
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=result)
+    _on_vlm_summary_ready(event_id, result)
+    return {"ok": True, "ai_summary": result}
+
+
+@app.post("/api/events/{event_id}/enroll")
+def api_enroll_from_event(event_id: int, payload: dict):
+    """1-Click dinh danh nguoi la tu anh bang chung thanh Nhan su / VIP / Blacklist."""
+    ev = get_event(event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện.")
+    name = (payload.get("name") or "").strip()
+    role = (payload.get("role") or "Nhân sự").strip()
+    category = payload.get("category", "staff")
+    if not name:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập họ tên đối tượng.")
+
+    # Thu doc anh crop truoc, fallback sang snapshot toan canh
+    img = None
+    for fname in (ev.get("face_crop_file"), ev.get("snapshot_file")):
+        if fname:
+            p = SNAPSHOTS_DIR / fname
+            if p.exists():
+                candidate = cv2.imread(str(p))
+                if candidate is not None:
+                    emb, crop = vision_engine.extract_single_embedding(candidate)
+                    if emb is not None and crop is not None:
+                        img = (emb, crop)
+                        break
+
+    if img is None:
+        raise HTTPException(status_code=400, detail="Không trích xuất được khuôn mặt từ ảnh sự kiện này.")
+
+    emb, crop = img
+    filename = f"known_ev{event_id}_{int(time.time())}.jpg"
+    cv2.imwrite(str(KNOWN_FACES_DIR / filename), crop)
+    person_id = add_known_person(name=name, role=role, image_path=filename, embedding=emb, category=category)
+    update_event_status(event_id, "enrolled", person_name=name)
+    vision_engine.reload_known_faces()
+    return {"ok": True, "person_id": person_id, "name": name}
+
+
+@app.post("/api/test-alert")
+def api_test_alert(camera_id: int | None = None):
+    worker = camera_manager.get_worker(camera_id)
+    cam_name = worker.name if worker else settings.camera_name
+    cid = worker.camera_id if worker else 1
+    snap = worker.get_hud_frame() if worker else np.zeros((360, 640, 3), dtype=np.uint8)
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    snap_name = f"test_{stamp}.jpg"
+    snap_path = SNAPSHOTS_DIR / snap_name
+    cv2.imwrite(str(snap_path), snap)
+
+    event_id = log_security_event(
+        track_id=1,
+        camera_name=cam_name,
+        person_name="Người lạ (Test)",
+        is_stranger=True,
+        similarity=0.0,
+        snapshot_file=snap_name,
+        face_crop_file=snap_name,
+        notified_channels="Test Manual",
+        camera_id=cid,
+        event_type="stranger",
+        liveness_score=0.98,
+    )
+    caption = build_alert_caption(event_id, 1, cam_name, 0.0)
+    z_ok, z_msg = send_zalo_bot_alert(caption, snap_path, event_id=event_id, camera_id=cid)
+    t_ok, t_msg = send_telegram_alert(caption, snap_path, event_id=event_id, camera_id=cid)
+
+    ws_hub.broadcast_threadsafe({
+        "type": "security_event",
+        "data": {
+            "id": event_id,
+            "camera_id": cid,
+            "camera_name": cam_name,
+            "track_id": 1,
+            "person_name": "Người lạ (Test)",
+            "event_type": "stranger",
+            "is_stranger": True,
+            "similarity": 0.0,
+            "liveness_score": 98.0,
+            "snapshot_file": snap_name,
+            "face_crop_file": snap_name,
+            "created_at": datetime.now().strftime("%H:%M:%S %d/%m/%Y"),
+            "status": "new",
+        },
+    })
+    return {"ok": True, "event_id": event_id, "message": f"Đã ghi sự kiện #{event_id} | {z_msg} | {t_msg}"}
+
+
+# ================= SETTINGS =================
+
+@app.get("/api/update/check")
+def api_check_update():
+    return check_github_update()
+
+
+@app.get("/api/settings")
+def api_get_settings():
+    return settings.to_dict()
+
+
+@app.post("/api/settings")
+def api_save_settings(payload: dict):
+    old_src = str(settings.camera_source)
+    old_name = settings.camera_name
+    settings.save_to_env(payload)
+    # Dong bo camera chinh neu nguoi dung sua CAMERA_SOURCE / CAMERA_NAME
+    cams = list_cameras()
+    if cams and (str(settings.camera_source) != old_src or settings.camera_name != old_name):
+        update_camera(cams[0]["id"], {"source": str(settings.camera_source), "name": settings.camera_name})
+        camera_manager.sync_from_db()
+    return {"ok": True}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=settings.host, port=settings.port)
