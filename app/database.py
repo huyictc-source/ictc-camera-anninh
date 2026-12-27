@@ -492,7 +492,7 @@ def list_recent_events(
     params: list = []
     if event_type and event_type != "all":
         if event_type == "alerts":
-            clauses.append("event_type IN ('stranger', 'spoofing', 'blacklist', 'loitering', 'fire_smoke', 'person_no_face', 'camera_tamper')")
+            clauses.append("event_type IN ('stranger', 'spoofing', 'blacklist', 'loitering', 'fire_smoke', 'person_no_face', 'camera_tamper', 'fall_detected', 'pet_detected', 'phone_usage', 'sleeping_desk', 'desk_absence')")
         else:
             clauses.append("event_type = ?")
             params.append(event_type)
@@ -523,7 +523,7 @@ def get_analytics_summary(days: int = 7) -> dict:
     with get_conn() as conn:
         total_events = conn.execute("SELECT COUNT(*) AS c FROM security_events").fetchone()["c"]
         today_strangers = conn.execute(
-            "SELECT COUNT(*) AS c FROM security_events WHERE event_type IN ('stranger','spoofing','blacklist','loitering','fire_smoke','person_no_face') AND (created_ts LIKE ? OR created_ts = '')",
+            "SELECT COUNT(*) AS c FROM security_events WHERE event_type IN ('stranger','spoofing','blacklist','loitering','fire_smoke','person_no_face','camera_tamper','fall_detected','pet_detected','phone_usage','sleeping_desk','desk_absence') AND (created_ts LIKE ? OR created_ts = '')",
             (f"{today_prefix}%",),
         ).fetchone()["c"]
         today_known = conn.execute(
@@ -531,7 +531,7 @@ def get_analytics_summary(days: int = 7) -> dict:
             (f"{today_prefix}%",),
         ).fetchone()["c"]
         unread_alerts = conn.execute(
-            "SELECT COUNT(*) AS c FROM security_events WHERE status = 'new' AND event_type IN ('stranger','spoofing','blacklist','loitering','fire_smoke','person_no_face')"
+            "SELECT COUNT(*) AS c FROM security_events WHERE status = 'new' AND event_type IN ('stranger','spoofing','blacklist','loitering','fire_smoke','person_no_face','camera_tamper','fall_detected','pet_detected','phone_usage','sleeping_desk','desk_absence')"
         ).fetchone()["c"]
         spoof_count = conn.execute(
             "SELECT COUNT(*) AS c FROM security_events WHERE event_type = 'spoofing'"

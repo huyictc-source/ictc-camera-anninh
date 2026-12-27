@@ -318,6 +318,11 @@ async function loadEvents() {
 }
 
 function _eventBadge(ev) {
+  if (ev.event_type === "fall_detected") return `<span class="pill pill-danger">NGẤT XỈU / TÉ NGÃ</span>`;
+  if (ev.event_type === "pet_detected") return `<span class="pill pill-info">THÚ NUÔI</span>`;
+  if (ev.event_type === "phone_usage") return `<span class="pill pill-warn">DÙNG ĐIỆN THOẠI</span>`;
+  if (ev.event_type === "sleeping_desk") return `<span class="pill pill-warn">NGHI NGỦ GỤC</span>`;
+  if (ev.event_type === "desk_absence") return `<span class="pill pill-warn">RỜI VỊ TRÍ TRỰC</span>`;
   if (ev.event_type === "camera_tamper") return `<span class="pill pill-danger">PHÁ HOẠI / MẤT TÍN HIỆU</span>`;
   if (ev.event_type === "fire_smoke") return `<span class="pill pill-danger">CHÁY / KHÓI</span>`;
   if (ev.event_type === "loitering") return `<span class="pill pill-danger">LẢNG VẢNG (${ev.dwell_seconds || 0}s)</span>`;
@@ -685,6 +690,15 @@ async function loadSettings() {
   document.getElementById("cfgFireSmoke").checked = s.FIRE_SMOKE_ENABLED;
   document.getElementById("cfgLoitering").checked = s.LOITERING_ENABLED;
   document.getElementById("cfgLoiteringSec").value = s.LOITERING_SECONDS;
+  document.getElementById("cfgFallDetect").checked = s.FALL_DETECTION_ENABLED;
+  document.getElementById("cfgFallSec").value = s.FALL_CONFIRM_SECONDS;
+  document.getElementById("cfgPetDetect").checked = s.PET_DETECTION_ENABLED;
+  document.getElementById("cfgPhoneUsage").checked = s.PHONE_USAGE_ENABLED;
+  document.getElementById("cfgPhoneSec").value = s.PHONE_ALERT_SECONDS;
+  document.getElementById("cfgSleepDetect").checked = s.SLEEP_DETECTION_ENABLED;
+  document.getElementById("cfgSleepSec").value = s.SLEEP_ALERT_SECONDS;
+  document.getElementById("cfgDeskAbsence").checked = s.DESK_ABSENCE_ENABLED;
+  document.getElementById("cfgAbsenceSec").value = s.DESK_ABSENCE_SECONDS;
   document.getElementById("cfgVlmEnabled").checked = s.VLM_ENABLED;
   document.getElementById("cfgVlmProvider").value = s.VLM_PROVIDER;
   document.getElementById("cfgVlmModel").value = s.VLM_MODEL;
@@ -732,6 +746,15 @@ async function saveSettings() {
     FIRE_SMOKE_ENABLED: document.getElementById("cfgFireSmoke").checked,
     LOITERING_ENABLED: document.getElementById("cfgLoitering").checked,
     LOITERING_SECONDS: document.getElementById("cfgLoiteringSec").value,
+    FALL_DETECTION_ENABLED: document.getElementById("cfgFallDetect").checked,
+    FALL_CONFIRM_SECONDS: document.getElementById("cfgFallSec").value,
+    PET_DETECTION_ENABLED: document.getElementById("cfgPetDetect").checked,
+    PHONE_USAGE_ENABLED: document.getElementById("cfgPhoneUsage").checked,
+    PHONE_ALERT_SECONDS: document.getElementById("cfgPhoneSec").value,
+    SLEEP_DETECTION_ENABLED: document.getElementById("cfgSleepDetect").checked,
+    SLEEP_ALERT_SECONDS: document.getElementById("cfgSleepSec").value,
+    DESK_ABSENCE_ENABLED: document.getElementById("cfgDeskAbsence").checked,
+    DESK_ABSENCE_SECONDS: document.getElementById("cfgAbsenceSec").value,
     VLM_ENABLED: document.getElementById("cfgVlmEnabled").checked,
     VLM_PROVIDER: document.getElementById("cfgVlmProvider").value,
     VLM_MODEL: document.getElementById("cfgVlmModel").value.trim(),

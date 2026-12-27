@@ -22,7 +22,7 @@
         </div>
         <div class="brand-text">
           <strong>ICTC GUARD</strong>
-          <span id="appVersionBadge">AI Surveillance v3.0.0</span>
+          <span id="appVersionBadge">AI Surveillance v3.1.0</span>
         </div>
       </div>
 
@@ -385,6 +385,11 @@
               <label class="checkbox-row"><input type="checkbox" id="cfgPersonNoFace" /> <span>Bật bắt Người quay lưng / đeo khẩu trang trong vùng cấm</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgFireSmoke" /> <span>Bật AI Phát hiện sớm Cháy / Khói (PCCC phòng máy)</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgLoitering" /> <span>Bật phát hiện Lảng vảng (Loitering) vượt ngưỡng giây</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="cfgFallDetect" /> <span>Bật AI Phát hiện Người ngất xỉu / Té ngã đột ngột (Khẩn cấp y tế)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="cfgPetDetect" /> <span>Bật AI Phát hiện Thú nuôi / Động vật (Chó, Mèo, Chim)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="cfgPhoneUsage" /> <span>Giám sát Kỷ luật công vụ: Cán bộ dùng điện thoại trong giờ làm</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="cfgSleepDetect" /> <span>Giám sát Kỷ luật công vụ: Cán bộ ngủ gục / bất động trên bàn</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="cfgDeskAbsence" /> <span>Giám sát Kỷ luật công vụ: Rời vị trí trực / vắng mặt quá thời gian</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgSound" /> <span>Phát âm thanh cảnh báo tại máy trực</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgTts" /> <span>Bật giọng đọc tiếng Việt AI (edge-tts Nam Minh)</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgPopup" /> <span>Bật Popup cảnh báo góc màn hình Windows (Desktop App)</span></label>
@@ -395,6 +400,15 @@
               <div class="form-group">
                 <label>Ngưỡng thời gian Lảng vảng (giây)</label>
                 <input type="number" min="3" max="300" id="cfgLoiteringSec" />
+              </div>
+              <div class="form-group">
+                <label>Ngưỡng Ngất xỉu / Điện thoại / Ngủ gục / Rời vị trí (giây)</label>
+                <div class="toolbar-group">
+                  <input type="number" step="0.5" min="1" max="30" id="cfgFallSec" style="width:23%" title="Ngất xỉu (giây)" />
+                  <input type="number" min="3" max="300" id="cfgPhoneSec" style="width:23%" title="Dùng điện thoại (giây)" />
+                  <input type="number" min="5" max="600" id="cfgSleepSec" style="width:23%" title="Ngủ gục (giây)" />
+                  <input type="number" min="15" max="3600" id="cfgAbsenceSec" style="width:23%" title="Rời vị trí trực (giây)" />
+                </div>
               </div>
               <div class="form-group">
                 <label>AI Vision (VLM) Provider</label>

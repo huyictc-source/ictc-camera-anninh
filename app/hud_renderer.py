@@ -36,6 +36,12 @@ def draw_corner_brackets(frame: np.ndarray, box: tuple[int, int, int, int], colo
 
 
 def _color_for_event(event_type: str, category: str) -> tuple[tuple[int, int, int], tuple[int, int, int, int]]:
+    if event_type == "fall_detected":
+        return (120, 20, 255), (255, 20, 120, 245)     # Emergency Crimson-Pink
+    if event_type == "pet_detected":
+        return (190, 210, 20), (20, 210, 190, 235)     # Teal
+    if event_type in ("phone_usage", "sleeping_desk", "desk_absence"):
+        return (20, 180, 250), (250, 180, 20, 235)     # Gold / Amber Compliance
     if event_type == "fire_smoke":
         return (18, 92, 255), (255, 92, 18, 245)       # Flame Orange-Red
     if event_type == "loitering":
@@ -73,9 +79,11 @@ def render_tactical_hud(
         for pt in pts:
             cv2.circle(out, (int(pt[0]), int(pt[1])), 4, (248, 189, 56), -1)
 
+    has_fall = any(d.get("event_type") == "fall_detected" for d in detections)
     has_fire = any(d.get("event_type") == "fire_smoke" for d in detections)
     has_loiter = any(d.get("event_type") == "loitering" for d in detections)
     has_spoof = any(d.get("event_type") == "spoofing" for d in detections)
+    has_compliance = any(d.get("event_type") in ("phone_usage", "sleeping_desk", "desk_absence") for d in detections)
     has_alert = any(d["is_stranger"] and d.get("in_roi", True) for d in detections)
 
     pip_target = None
@@ -120,12 +128,18 @@ def render_tactical_hud(
     draw = ImageDraw.Draw(pil_img, "RGBA")
 
     # 1. Badge trang thai goc trai tren
-    if has_fire:
+    if has_fall:
+        badge_text = f"CẢNH BÁO Y TẾ KHẨN: NGẤT XỈU / TÉ NGÃ | {camera_name.upper()}"
+        badge_bg, badge_border, text_color = (55, 10, 30, 240), (255, 20, 120, 255), (255, 228, 240, 255)
+    elif has_fire:
         badge_text = f"CẢNH BÁO KHẨN: CHÁY / KHÓI | {camera_name.upper()}"
         badge_bg, badge_border, text_color = (50, 16, 8, 235), (255, 92, 18, 255), (255, 237, 213, 255)
     elif snoozed:
         badge_text = f"TẠM NGƯNG CẢNH BÁO | {camera_name.upper()}"
         badge_bg, badge_border, text_color = (30, 41, 59, 220), (245, 158, 11, 255), (254, 243, 199, 255)
+    elif has_compliance:
+        badge_text = f"GIÁM SÁT KỶ LUẬT CÔNG VỤ | {camera_name.upper()}"
+        badge_bg, badge_border, text_color = (42, 30, 10, 225), (250, 180, 20, 255), (254, 243, 199, 255)
     elif has_loiter:
         badge_text = f"CẢNH BÁO LẢNG VẢNG | {camera_name.upper()}"
         badge_bg, badge_border, text_color = (42, 12, 36, 230), (225, 40, 168, 255), (253, 230, 248, 255)
@@ -158,6 +172,12 @@ def render_tactical_hud(
         if not det.get("in_roi", True):
             label = f"ID #{track_id:02d} | NGOÀI VÙNG CẤM"
             rgba_bg = (71, 85, 105, 210)
+        elif ev_type == "fall_detected":
+            label = f"KHẨN CẤP: {det['name'].upper()}"
+        elif ev_type == "pet_detected":
+            label = f"{det['name'].upper()} ({sim_pct}%)"
+        elif ev_type in ("phone_usage", "sleeping_desk", "desk_absence"):
+            label = f"KỶ LUẬT | {det['name'].upper()}"
         elif ev_type == "fire_smoke":
             label = f"CẢNH BÁO CHÁY / KHÓI ({sim_pct}%)"
         elif ev_type == "loitering":

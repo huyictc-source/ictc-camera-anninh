@@ -1,5 +1,14 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [3.1.0] - 2026-12-27
+### AI Hành vi Khẩn cấp & Giám sát Kỷ luật Công vụ (`BehaviorAIEngine`)
+- **Phát hiện Người ngất xỉu / Té ngã đột ngột (`fall_detected`)**: Phân tích tỷ lệ khung người nằm ngang, tốc độ tụt độ cao đầu và xác thực trạng thái bất động theo thời gian (`FALL_CONFIRM_SECONDS`), tự bật còi khẩn cấp & giọng đọc hỗ trợ y tế.
+- **Phát hiện Thú nuôi / Động vật (`pet_detected`)**: Tách riêng cảnh báo Chó, Mèo, Chim (COCO classes 14, 15, 16) bằng nhãn màu riêng tránh nhầm với người lạ.
+- **Giám sát Kỷ luật Công vụ / Cán bộ làm việc riêng**:
+  - **Dùng điện thoại trong giờ làm (`phone_usage`)**: Phát hiện điện thoại giao cắt vùng người vượt ngưỡng giây.
+  - **Nghi ngủ gục / bất động trên bàn (`sleeping_desk`)**: Giám sát bất động kéo dài tại vị trí làm việc.
+  - **Rời vị trí trực (`desk_absence`)**: Cảnh báo khi bàn trực vắng cán bộ liên tục vượt thời gian quy định.
+
 ## [3.0.0] - 2026-12-27
 ### ICTC Surveillance Enterprise Suite (v3.0.0)
 - **Tự động dò tìm Camera IP mạng LAN (`ONVIF WS-Discovery + RTSP 554 Scanner`)**: Phát hiện camera Hikvision/Dahua/Imou/Ezviz/Tapo trong mạng nội bộ và điền sẵn mẫu RTSP chỉ với 1 click.

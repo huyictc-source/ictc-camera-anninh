@@ -347,12 +347,13 @@ class CameraWorker:
             if prev_best is None or q_score >= prev_best[0]:
                 self.best_shot_by_track[tid] = (q_score, rendered_hud.copy(), crop_now.copy())
 
-            req_frames = 1 if ev_type == "fire_smoke" else settings.stranger_confirm_frames
+            instant_types = ("fire_smoke", "fall_detected", "pet_detected", "phone_usage", "sleeping_desk", "desk_absence")
+            req_frames = 1 if ev_type in instant_types else settings.stranger_confirm_frames
             self.alert_streak[tid] = self.alert_streak.get(tid, 0) + 1
             if self.alert_streak[tid] < req_frames:
                 continue
 
-            if snoozed and ev_type != "fire_smoke":
+            if snoozed and ev_type not in ("fire_smoke", "fall_detected"):
                 continue
 
             cd_key = f"{tid}:{ev_type}"
@@ -373,6 +374,11 @@ class CameraWorker:
             cv2.imwrite(str(crop_path), best_crop, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
 
             label_map = {
+                "fall_detected": det.get("name", "Ngất xỉu / Té ngã đột ngột"),
+                "pet_detected": det.get("name", "Thú nuôi xâm nhập"),
+                "phone_usage": det.get("name", "Cán bộ dùng điện thoại trong giờ làm"),
+                "sleeping_desk": det.get("name", "Cán bộ nghi ngủ gục / bất động"),
+                "desk_absence": det.get("name", "Rời vị trí trực quá thời gian"),
                 "fire_smoke": "Cháy / Khói sớm (PCCC)",
                 "loitering": f"Lảng vảng ({int(det.get('dwell_seconds', 0))}s)",
                 "person_no_face": "Người chưa lộ mặt",

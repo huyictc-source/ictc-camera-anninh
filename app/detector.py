@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from app.ai_modules import FireSmokeDetector, score_face_quality
 from app.ai_pack import SFACE_FILE, YUNET_FILE, is_ai_pack_installed
+from app.behavior_ai import BehaviorAIEngine
 from app.config import MODELS_DIR, settings
 from app.database import list_known_persons
 
@@ -107,6 +108,7 @@ class SecurityVisionEngine:
         self.hog_person = None
         self.liveness = LivenessDetector()
         self.fire_smoke = FireSmokeDetector()
+        self.behavior = BehaviorAIEngine()
         self.known_faces = []
         # track_id -> (cx, cy, first_seen, last_seen)
         self._tracks_by_cam: dict[int, dict[int, tuple[int, int, float, float]]] = {}
@@ -506,5 +508,12 @@ class SecurityVisionEngine:
                 "dwell_seconds": 0.0,
                 "in_roi": True,
             })
+
+        # 4. Behavior & Workplace Compliance AI (Ngat xiu, Thu nuoi, Dien thoai, Ngu guc, Roi vi tri)
+        try:
+            beh_dets = self.behavior.analyze(frame, camera_id=camera_id, face_detections=detections, yolo_model=self.yolo_model)
+            detections.extend(beh_dets)
+        except Exception:
+            pass
 
         return detections

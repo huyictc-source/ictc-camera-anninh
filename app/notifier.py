@@ -26,7 +26,22 @@ def build_alert_caption(
     ai_summary: str = "",
 ) -> str:
     now_str = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
-    if event_type == "camera_tamper":
+    if event_type == "fall_detected":
+        title = "🚑 CẢNH BÁO Y TẾ KHẨN CẤP: NGƯỜI NGẤT XỈU / TÉ NGÃ — ICTC AI"
+        violation = f"{person_name} — Đề nghị hỗ trợ y tế ngay lập tức!"
+    elif event_type == "pet_detected":
+        title = "🐾 PHÁT HIỆN THÚ NUÔI / ĐỘNG VẬT — ICTC AI"
+        violation = f"{person_name} xuất hiện trong khu vực giám sát"
+    elif event_type == "phone_usage":
+        title = "📱 GIÁM SÁT KỶ LUẬT CÔNG VỤ: DÙNG ĐIỆN THOẠI — ICTC AI"
+        violation = f"{person_name} trong giờ làm việc"
+    elif event_type == "sleeping_desk":
+        title = "💤 GIÁM SÁT KỶ LUẬT CÔNG VỤ: NGHI NGỦ GỤC — ICTC AI"
+        violation = f"{person_name} tại vị trí làm việc"
+    elif event_type == "desk_absence":
+        title = "🪑 GIÁM SÁT KỶ LUẬT CÔNG VỤ: RỜI VỊ TRÍ TRỰC — ICTC AI"
+        violation = f"{person_name} tại khu vực bàn trực"
+    elif event_type == "camera_tamper":
         title = "🛡️ CẢNH BÁO PHÁ HOẠI / MẤT TÍN HIỆU CAMERA — ICTC AI"
         violation = f"{person_name}"
     elif event_type == "fire_smoke":
@@ -176,8 +191,18 @@ def dispatch_alert_async(
     on_vlm_summary: Callable[[int, str], None] | None = None,
 ):
     def _worker():
-        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering", "camera_tamper")))
-        if event_type == "camera_tamper":
+        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering", "camera_tamper", "fall_detected")))
+        if event_type == "fall_detected":
+            speak_vietnamese_async(f"Cảnh báo khẩn cấp, phát hiện có người ngất xỉu hoặc té ngã tại {camera_name}, đề nghị hỗ trợ ngay")
+        elif event_type == "pet_detected":
+            speak_vietnamese_async(f"Thông báo, phát hiện thú nuôi tại {camera_name}")
+        elif event_type == "phone_usage":
+            speak_vietnamese_async(f"Nhắc nhở kỷ luật, phát hiện sử dụng điện thoại trong giờ làm việc tại {camera_name}")
+        elif event_type == "sleeping_desk":
+            speak_vietnamese_async(f"Nhắc nhở, phát hiện cán bộ có dấu hiệu ngủ gục tại {camera_name}")
+        elif event_type == "desk_absence":
+            speak_vietnamese_async(f"Thông báo, vị trí trực tại {camera_name} đang vắng người quá thời gian quy định")
+        elif event_type == "camera_tamper":
             speak_vietnamese_async(f"Cảnh báo khẩn, camera bị che khuất hoặc mất tín hiệu tại {camera_name}")
         elif event_type == "fire_smoke":
             speak_vietnamese_async(f"Cảnh báo khẩn cấp, phát hiện dấu hiệu cháy hoặc khói tại {camera_name}")

@@ -84,6 +84,17 @@ class Settings:
         self.loitering_seconds = int(os.getenv("LOITERING_SECONDS", "15"))
         self.fire_smoke_enabled = _as_bool(os.getenv("FIRE_SMOKE_ENABLED"), True)
 
+        # Behavior & Workplace Compliance AI (v3.1.0)
+        self.fall_detection_enabled = _as_bool(os.getenv("FALL_DETECTION_ENABLED"), True)
+        self.fall_confirm_seconds = float(os.getenv("FALL_CONFIRM_SECONDS", "2.5"))
+        self.pet_detection_enabled = _as_bool(os.getenv("PET_DETECTION_ENABLED"), True)
+        self.phone_usage_enabled = _as_bool(os.getenv("PHONE_USAGE_ENABLED"), True)
+        self.phone_alert_seconds = int(os.getenv("PHONE_ALERT_SECONDS", "10"))
+        self.sleep_detection_enabled = _as_bool(os.getenv("SLEEP_DETECTION_ENABLED"), False)
+        self.sleep_alert_seconds = int(os.getenv("SLEEP_ALERT_SECONDS", "60"))
+        self.desk_absence_enabled = _as_bool(os.getenv("DESK_ABSENCE_ENABLED"), False)
+        self.desk_absence_seconds = int(os.getenv("DESK_ABSENCE_SECONDS", "300"))
+
         self.vlm_enabled = _as_bool(os.getenv("VLM_ENABLED"), False)
         self.vlm_provider = os.getenv("VLM_PROVIDER", "gemini").strip().lower()
         self.vlm_api_key = os.getenv("VLM_API_KEY", "").strip()
@@ -144,6 +155,15 @@ class Settings:
             "LOITERING_ENABLED": self.loitering_enabled,
             "LOITERING_SECONDS": self.loitering_seconds,
             "FIRE_SMOKE_ENABLED": self.fire_smoke_enabled,
+            "FALL_DETECTION_ENABLED": self.fall_detection_enabled,
+            "FALL_CONFIRM_SECONDS": self.fall_confirm_seconds,
+            "PET_DETECTION_ENABLED": self.pet_detection_enabled,
+            "PHONE_USAGE_ENABLED": self.phone_usage_enabled,
+            "PHONE_ALERT_SECONDS": self.phone_alert_seconds,
+            "SLEEP_DETECTION_ENABLED": self.sleep_detection_enabled,
+            "SLEEP_ALERT_SECONDS": self.sleep_alert_seconds,
+            "DESK_ABSENCE_ENABLED": self.desk_absence_enabled,
+            "DESK_ABSENCE_SECONDS": self.desk_absence_seconds,
             "VLM_ENABLED": self.vlm_enabled,
             "VLM_PROVIDER": self.vlm_provider,
             "VLM_API_KEY": self.vlm_api_key,
