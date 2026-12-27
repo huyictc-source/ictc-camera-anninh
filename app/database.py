@@ -113,6 +113,23 @@ def init_db():
             )
         """)
 
+        # 7. Attendance Logs (Cham cong / Diem danh tu dong ICTC)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS attendance_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                person_id INTEGER NOT NULL,
+                person_name TEXT NOT NULL,
+                role TEXT DEFAULT 'Nhân sự',
+                work_date TEXT NOT NULL,
+                first_in TEXT NOT NULL,
+                last_out TEXT NOT NULL,
+                camera_name TEXT DEFAULT '',
+                check_count INTEGER DEFAULT 1,
+                status TEXT DEFAULT 'Đúng giờ',
+                UNIQUE(person_id, work_date)
+            )
+        """)
+
         # Seed default camera if table is empty
         cam_count = conn.execute("SELECT COUNT(*) AS c FROM cameras").fetchone()["c"]
         if cam_count == 0:
@@ -395,6 +412,53 @@ def save_emap_pin(camera_id: int, x_norm: float, y_norm: float):
             (camera_id, round(x_norm, 4), round(y_norm, 4), now),
         )
         conn.commit()
+
+
+# ================= ATTENDANCE (CHAM CONG ICTC) =================
+
+def record_attendance(person_id: int, person_name: str, role: str, camera_name: str, work_start_time: str = "08:05"):
+    now = datetime.now()
+    work_date = now.strftime("%Y-%m-%d")
+    now_hms = now.strftime("%H:%M:%S")
+    now_hm = now.strftime("%H:%M")
+    status = "Đúng giờ" if now_hm <= (work_start_time or "08:05") else "Đi muộn"
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT id, check_count FROM attendance_logs WHERE person_id = ? AND work_date = ?",
+            (person_id, work_date),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE attendance_logs SET last_out = ?, camera_name = ?, check_count = check_count + 1 WHERE id = ?",
+                (now_hms, camera_name, existing["id"]),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO attendance_logs
+                   (person_id, person_name, role, work_date, first_in, last_out, camera_name, check_count, status)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+                (person_id, person_name, role, work_date, now_hms, now_hms, camera_name, status),
+            )
+        conn.commit()
+
+
+def list_attendance(work_date: str | None = None) -> list[dict]:
+    d = work_date or datetime.now().strftime("%Y-%m-%d")
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM attendance_logs WHERE work_date = ? ORDER BY first_in ASC", (d,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def list_attendance_month(year_month: str | None = None) -> list[dict]:
+    ym = year_month or datetime.now().strftime("%Y-%m")
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM attendance_logs WHERE work_date LIKE ? ORDER BY work_date DESC, first_in ASC",
+            (f"{ym}%",),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def get_event(event_id: int) -> dict | None:

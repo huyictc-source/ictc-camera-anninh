@@ -17,10 +17,20 @@ const VIEW_TITLES = {
   emap: "Sơ đồ Mặt bằng Trực quan (E-Map)",
   events: "Sự kiện & Bằng chứng An ninh",
   identities: "Hồ sơ Định danh Khuôn mặt",
+  attendance: "Chấm công & Điểm danh Tự động ICTC",
   analytics: "Thống kê & Báo cáo Hệ sinh thái",
   settings: "Cấu hình Hệ sinh thái ICTC",
 };
 let latestUpdateInfo = null;
+let authToken = localStorage.getItem("ictc_auth_token") || "";
+
+const _origFetch = window.fetch.bind(window);
+window.fetch = (url, opts = {}) => {
+  if (typeof url === "string" && url.startsWith("/api/") && authToken) {
+    opts.headers = { ...(opts.headers || {}), "X-ICTC-Token": authToken };
+  }
+  return _origFetch(url, opts);
+};
 
 // ================= CLOCK & TOAST =================
 setInterval(() => {
@@ -51,12 +61,14 @@ function switchView(view) {
   if (view === "emap") loadEmap();
   if (view === "events") loadEvents();
   if (view === "identities") loadKnownPersons();
+  if (view === "attendance") loadAttendance();
   if (view === "analytics") loadAnalytics();
   if (view === "settings") {
     loadSettings();
     loadCameras();
     loadLicense();
     loadAuditLogs();
+    loadProModulesStatus();
   }
 }
 
@@ -683,6 +695,8 @@ async function loadSettings() {
   document.getElementById("cfgPopup").checked = s.DESKTOP_POPUP_ENABLED;
   document.getElementById("cfgClipRec").checked = s.CLIP_RECORDING_ENABLED;
   document.getElementById("cfgTamper").checked = s.TAMPER_ALERT_ENABLED;
+  document.getElementById("cfgAttendance").checked = s.ATTENDANCE_ENABLED;
+  document.getElementById("cfgWorkStart").value = s.WORK_START_TIME || "08:05";
   const asRes = await fetch("/api/system/autostart").then((r) => r.json());
   document.getElementById("cfgAutostart").checked = Boolean(asRes.enabled);
 
@@ -728,6 +742,8 @@ async function saveSettings() {
     DESKTOP_POPUP_ENABLED: document.getElementById("cfgPopup").checked,
     CLIP_RECORDING_ENABLED: document.getElementById("cfgClipRec").checked,
     TAMPER_ALERT_ENABLED: document.getElementById("cfgTamper").checked,
+    ATTENDANCE_ENABLED: document.getElementById("cfgAttendance").checked,
+    WORK_START_TIME: document.getElementById("cfgWorkStart").value.trim() || "08:05",
     ZALO_ENABLED: document.getElementById("cfgZaloEnabled").checked,
     ZALO_BOT_WEBHOOK_URL: document.getElementById("cfgZaloUrl").value.trim(),
     ZALO_ACCESS_TOKEN: document.getElementById("cfgZaloToken").value.trim(),
@@ -741,11 +757,19 @@ async function saveSettings() {
     ICTC_WEBHOOK_SECRET: document.getElementById("cfgIctcSecret").value.trim(),
     RETENTION_DAYS: document.getElementById("cfgRetention").value,
   };
-  await fetch("/api/settings", {
+  const admPin = document.getElementById("cfgAdminPin").value.trim();
+  const grdPin = document.getElementById("cfgGuardPin").value.trim();
+  if (admPin) payload.ADMIN_PIN = admPin;
+  if (grdPin) payload.GUARD_PIN = grdPin;
+  const res = await fetch("/api/settings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return showToast(err.detail || "Thao tác yêu cầu mã PIN Admin!", "danger");
+  }
   document.getElementById("settingsFeedback").textContent = "Đã lưu cấu hình thành công!";
   showToast("Đã lưu toàn bộ cấu hình hệ sinh thái ICTC!", "safe");
   loadStatus();
@@ -977,7 +1001,166 @@ async function onEmapClick(ev) {
   loadEmap();
 }
 
+// ================= V3.0 ENTERPRISE: ONVIF, ATTENDANCE, AI PACK, GO2RTC, VOICE, PIN =================
+async function scanOnvifCameras() {
+  const btn = document.getElementById("btnOnvifScan");
+  const box = document.getElementById("onvifResults");
+  btn.disabled = true;
+  btn.textContent = "Đang quét mạng LAN...";
+  box.classList.remove("hidden");
+  box.innerHTML = `<span class="muted-text">Đang gửi gói tin ONVIF WS-Discovery &amp; quét cổng RTSP 554...</span>`;
+  try {
+    const res = await fetch("/api/cameras/discover", { method: "POST" });
+    const d = await res.json();
+    if (!d.cameras || !d.cameras.length) {
+      box.innerHTML = `<span class="muted-text">Không tìm thấy Camera IP nào đang mở cổng 554 trong mạng LAN hiện tại.</span>`;
+    } else {
+      box.innerHTML = d.cameras
+        .map(
+          (c) => `
+          <div class="onvif-item">
+            <div><strong>${c.brand}</strong> · <span style="font-family:var(--font-mono)">${c.ip}</span></div>
+            <button class="btn-sm" onclick="fillDiscoveredCam('${c.brand} (${c.ip})', '${c.rtsp_templates[0].url}')">Chọn RTSP</button>
+          </div>`
+        )
+        .join("");
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Quét Camera LAN (ONVIF)";
+  }
+}
+
+function fillDiscoveredCam(name, url) {
+  document.getElementById("newCamName").value = name;
+  document.getElementById("newCamSrc").value = url;
+  showToast("Đã điền sẵn mẫu RTSP — bạn chỉ cần thay PASSWORD và bấm Thêm Camera!", "info");
+}
+
+async function loadAttendance() {
+  const dateInput = document.getElementById("attDate");
+  if (!dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
+  const d = await fetch(`/api/attendance?date=${dateInput.value}`).then((r) => r.json());
+  document.getElementById("attPresent").textContent = d.summary.present;
+  document.getElementById("attOnTime").textContent = d.summary.on_time;
+  document.getElementById("attLate").textContent = d.summary.late;
+  document.getElementById("attAbsent").textContent = d.summary.absent;
+  document.getElementById("btnExportAtt").href = `/api/attendance/export?month=${dateInput.value.slice(0, 7)}`;
+  const tb = document.getElementById("attTableBody");
+  tb.innerHTML = d.records.length
+    ? d.records
+        .map(
+          (r) => `<tr>
+            <td><strong>${r.person_name}</strong></td>
+            <td>${r.role}</td>
+            <td style="font-family:var(--font-mono)">${r.first_in}</td>
+            <td style="font-family:var(--font-mono)">${r.last_out}</td>
+            <td style="font-family:var(--font-mono)">${r.check_count}</td>
+            <td>${r.camera_name}</td>
+            <td><span class="pill ${r.status === "Đúng giờ" ? "pill-safe" : "pill-warn"}">${r.status}</span></td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" class="muted-text">Chưa có lượt chấm công nhân sự nào trong ngày ${dateInput.value}.</td></tr>`;
+}
+
+async function loadProModulesStatus() {
+  try {
+    const ai = await fetch("/api/ai-pack/status").then((r) => r.json());
+    document.getElementById("aiPackMeta").textContent = ai.installed
+      ? `Đã cài đặt · Engine đang chạy: ${ai.active_engine.toUpperCase()}`
+      : `Chưa cài (đang dùng ${ai.active_engine}) · Tải 1-Click để đạt >99% độ chính xác`;
+    const g2 = await fetch("/api/go2rtc/status").then((r) => r.json());
+    document.getElementById("go2rtcMeta").textContent = g2.running
+      ? `Đang chạy WebRTC tại ${g2.ui_url}`
+      : g2.installed
+      ? "Đã cài đặt (chưa chạy)"
+      : "Chưa cài đặt · Tải 1-Click từ GitHub";
+  } catch (_) {}
+}
+
+async function downloadAiPack() {
+  const btn = document.getElementById("btnAiPack");
+  btn.disabled = true;
+  await fetch("/api/ai-pack/download", { method: "POST" });
+  showToast("Đang tải gói AI Tăng tốc YuNet + SFace (~38MB)...", "info");
+  const t = setInterval(async () => {
+    const st = await fetch("/api/ai-pack/status").then((r) => r.json());
+    document.getElementById("aiPackMeta").textContent = `${st.message} (${st.progress}%)`;
+    if (st.status === "done" || st.status === "error") {
+      clearInterval(t);
+      btn.disabled = false;
+      showToast(st.message, st.status === "done" ? "safe" : "danger");
+      loadStatus();
+    }
+  }, 1000);
+}
+
+async function downloadGo2rtc() {
+  const btn = document.getElementById("btnGo2rtc");
+  btn.disabled = true;
+  await fetch("/api/go2rtc/download", { method: "POST" });
+  showToast("Đang tải & kích hoạt go2rtc WebRTC...", "info");
+  const t = setInterval(async () => {
+    const g2 = await fetch("/api/go2rtc/status").then((r) => r.json());
+    const dl = g2.download || {};
+    document.getElementById("go2rtcMeta").textContent = `${dl.message || "Đang xử lý..."} (${dl.progress || 0}%)`;
+    if (dl.status === "done" || dl.status === "error") {
+      clearInterval(t);
+      btn.disabled = false;
+      showToast(dl.message, dl.status === "done" ? "safe" : "danger");
+    }
+  }, 1000);
+}
+
+async function sendVoiceText(text) {
+  if (!text || !text.trim()) return;
+  await fetch("/api/voice/broadcast", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text.trim() }),
+  });
+  showToast("Đang phát thông báo cảnh cáo giọng nói!", "safe");
+  closeModal("voiceModal");
+}
+
+async function checkAuthState() {
+  const st = await fetch("/api/auth/status").then((r) => r.json());
+  const lbl = document.getElementById("roleBtnText");
+  if (st.role === "locked") {
+    if (lbl) lbl.textContent = "Đã khóa";
+    openModal("pinLockModal");
+  } else {
+    if (lbl) lbl.textContent = st.role === "guard" ? "Trực ban" : "Admin";
+    closeModal("pinLockModal");
+  }
+}
+
+function lockScreen() {
+  authToken = "";
+  localStorage.removeItem("ictc_auth_token");
+  openModal("pinLockModal");
+}
+
+async function submitPinLogin() {
+  const pin = document.getElementById("pinUnlockInput").value;
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin }),
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "Sai mã PIN!", "danger");
+  authToken = d.token;
+  localStorage.setItem("ictc_auth_token", authToken);
+  document.getElementById("pinUnlockInput").value = "";
+  document.getElementById("roleBtnText").textContent = d.role === "guard" ? "Trực ban" : "Admin";
+  closeModal("pinLockModal");
+  showToast(`Đã đăng nhập: ${d.label}`, "safe");
+}
+
 // ================= INIT =================
+checkAuthState();
 connectWebSocket();
 loadStatus();
 loadCameras();

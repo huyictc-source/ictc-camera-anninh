@@ -13,13 +13,17 @@ from typing import Callable
 import cv2
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.ai_pack import download_ai_pack_async, get_ai_pack_status
+from app.auth import get_session_role, is_pin_lock_enabled, require_admin, verify_and_login
 from app.camera_manager import CameraManager
 from app.config import BASE_DIR, CLIPS_DIR, EMAP_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
+from app.go2rtc_bridge import download_go2rtc_async, get_go2rtc_status, sync_and_start_go2rtc
 from app.licensing import activate_license_key, get_license_status
+from app.onvif_discovery import discover_lan_cameras
 from app.system_tools import (
     create_backup_bytes,
     get_autostart_enabled,
@@ -28,6 +32,7 @@ from app.system_tools import (
     restore_backup_bytes,
     set_autostart_enabled,
 )
+from app.tts_engine import speak_vietnamese_async
 from app.updater import check_github_update, get_update_progress, start_download_and_install_async
 from app.version import APP_VERSION
 from app.database import (
@@ -41,6 +46,8 @@ from app.database import (
     get_camera,
     get_event,
     init_db,
+    list_attendance,
+    list_attendance_month,
     list_audit_logs,
     list_cameras,
     list_emap_pins,
@@ -272,7 +279,7 @@ def api_update_camera(camera_id: int, payload: dict):
     return {"ok": True}
 
 
-@app.delete("/api/cameras/{camera_id}")
+@app.delete("/api/cameras/{camera_id}", dependencies=[Depends(require_admin)])
 def api_delete_camera(camera_id: int):
     cams = list_cameras()
     if len(cams) <= 1:
@@ -414,10 +421,11 @@ def api_update_known(person_id: int, payload: dict):
     return {"ok": True}
 
 
-@app.delete("/api/known/{person_id}")
+@app.delete("/api/known/{person_id}", dependencies=[Depends(require_admin)])
 def api_delete_known(person_id: int):
     delete_known_person(person_id)
     vision_engine.reload_known_faces()
+    log_audit("DELETE_PERSON", f"Xóa hồ sơ nhân sự #{person_id}")
     return {"ok": True}
 
 
@@ -678,7 +686,7 @@ def api_download_backup():
     )
 
 
-@app.post("/api/system/restore")
+@app.post("/api/system/restore", dependencies=[Depends(require_admin)])
 async def api_restore_backup(file: UploadFile = File(...)):
     raw = await file.read()
     ok, msg = restore_backup_bytes(raw)
@@ -748,12 +756,117 @@ def api_save_emap_pin(payload: dict):
     return {"ok": True}
 
 
+# ================= V3.0 ENTERPRISE: ONVIF, ATTENDANCE, AI PACK, GO2RTC, RBAC =================
+
+@app.post("/api/cameras/discover")
+def api_discover_cameras():
+    cams = discover_lan_cameras(scan_subnet=True)
+    return {"ok": True, "cameras": cams, "count": len(cams)}
+
+
+@app.get("/api/attendance")
+def api_list_attendance(date: str | None = Query(None)):
+    rows = list_attendance(date)
+    staff_total = sum(1 for p in list_known_persons(include_embeddings=False) if p.get("category") != "blacklist")
+    on_time = sum(1 for r in rows if r["status"] == "Đúng giờ")
+    late = sum(1 for r in rows if r["status"] != "Đúng giờ")
+    return {
+        "date": date or datetime.now().strftime("%Y-%m-%d"),
+        "records": rows,
+        "summary": {
+            "staff_total": staff_total,
+            "present": len(rows),
+            "on_time": on_time,
+            "late": late,
+            "absent": max(0, staff_total - len(rows)),
+        },
+    }
+
+
+@app.get("/api/attendance/export")
+def api_export_attendance(month: str | None = Query(None)):
+    ym = month or datetime.now().strftime("%Y-%m")
+    rows = list_attendance_month(ym)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Ngày", "Họ và tên", "Chức vụ", "Giờ vào đầu tiên", "Giờ ra gần nhất", "Số lần nhận diện", "Camera", "Trạng thái"])
+    for r in rows:
+        writer.writerow([r["work_date"], r["person_name"], r["role"], r["first_in"], r["last_out"], r["check_count"], r["camera_name"], r["status"]])
+    content = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="ictc_cham_cong_{ym}.csv"'},
+    )
+
+
+@app.get("/api/ai-pack/status")
+def api_ai_pack_status():
+    st = get_ai_pack_status()
+    st["active_engine"] = vision_engine.mode
+    return st
+
+
+@app.post("/api/ai-pack/download")
+def api_download_ai_pack():
+    download_ai_pack_async(on_complete=vision_engine.reload_models)
+    log_audit("DOWNLOAD_AI_PACK", "Bắt đầu tải gói AI Tăng tốc YuNet + SFace ONNX")
+    return {"ok": True}
+
+
+@app.get("/api/go2rtc/status")
+def api_go2rtc_status():
+    return get_go2rtc_status()
+
+
+@app.post("/api/go2rtc/download")
+def api_go2rtc_download():
+    download_go2rtc_async(list_cameras)
+    log_audit("DOWNLOAD_GO2RTC", "Tải & kích hoạt go2rtc WebRTC Streaming Hub")
+    return {"ok": True}
+
+
+@app.post("/api/go2rtc/start")
+def api_go2rtc_start():
+    ok, msg = sync_and_start_go2rtc(list_cameras())
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "message": msg}
+
+
+@app.post("/api/voice/broadcast")
+def api_voice_broadcast(payload: dict):
+    text = (payload.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung cảnh báo giọng nói.")
+    speak_vietnamese_async(text)
+    log_audit("VOICE_BROADCAST", f"Phát giọng nói cảnh báo: {text[:80]}")
+    return {"ok": True}
+
+
+@app.get("/api/auth/status")
+def api_auth_status(x_ictc_token: str | None = Header(default=None)):
+    return {
+        "pin_enabled": is_pin_lock_enabled(),
+        "role": get_session_role(x_ictc_token),
+    }
+
+
+@app.post("/api/auth/login")
+def api_auth_login(payload: dict):
+    ok, res = verify_and_login(payload.get("pin", ""))
+    if not ok:
+        raise HTTPException(status_code=401, detail=res.get("error", "Sai mã PIN!"))
+    log_audit("LOGIN", f"Đăng nhập vai trò {res['label']}", actor=res["label"], role=res["role"])
+    return {"ok": True, **res}
+
+
 @app.get("/api/settings")
 def api_get_settings():
     return settings.to_dict()
 
 
-@app.post("/api/settings")
+@app.post("/api/settings", dependencies=[Depends(require_admin)])
 def api_save_settings(payload: dict):
     old_src = str(settings.camera_source)
     old_name = settings.camera_name

@@ -113,10 +113,13 @@ class Settings:
         self.tts_voice = os.getenv("TTS_VOICE", "vi-VN-NamMinhNeural").strip()
         self.desktop_popup_enabled = _as_bool(os.getenv("DESKTOP_POPUP_ENABLED"), True)
 
-        # Storage Retention, PRO VMS & Server
+        # Storage Retention, PRO VMS, RBAC, Attendance & Server
         self.clip_recording_enabled = _as_bool(os.getenv("CLIP_RECORDING_ENABLED"), True)
         self.tamper_alert_enabled = _as_bool(os.getenv("TAMPER_ALERT_ENABLED"), True)
+        self.attendance_enabled = _as_bool(os.getenv("ATTENDANCE_ENABLED"), True)
+        self.work_start_time = os.getenv("WORK_START_TIME", "08:05").strip()
         self.admin_pin = os.getenv("ADMIN_PIN", "").strip()
+        self.guard_pin = os.getenv("GUARD_PIN", "").strip()
         self.retention_days = int(os.getenv("RETENTION_DAYS", "30"))
         self.host = os.getenv("HOST", "127.0.0.1")
         self.port = int(os.getenv("PORT", "8090"))
@@ -163,7 +166,10 @@ class Settings:
             "DESKTOP_POPUP_ENABLED": self.desktop_popup_enabled,
             "CLIP_RECORDING_ENABLED": self.clip_recording_enabled,
             "TAMPER_ALERT_ENABLED": self.tamper_alert_enabled,
+            "ATTENDANCE_ENABLED": self.attendance_enabled,
+            "WORK_START_TIME": self.work_start_time,
             "ADMIN_PIN_SET": bool(self.admin_pin),
+            "GUARD_PIN_SET": bool(self.guard_pin),
             "RETENTION_DAYS": self.retention_days,
         }
 

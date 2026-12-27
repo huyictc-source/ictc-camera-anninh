@@ -22,7 +22,7 @@
         </div>
         <div class="brand-text">
           <strong>ICTC GUARD</strong>
-          <span id="appVersionBadge">AI Surveillance v2.3.0</span>
+          <span id="appVersionBadge">AI Surveillance v3.0.0</span>
         </div>
       </div>
 
@@ -43,6 +43,10 @@
         <button class="nav-item" data-view="identities" onclick="switchView('identities')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>Hồ sơ Định danh</span>
+        </button>
+        <button class="nav-item" data-view="attendance" onclick="switchView('attendance')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg>
+          <span>Chấm công & Điểm danh</span>
         </button>
         <button class="nav-item" data-view="analytics" onclick="switchView('analytics')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -86,6 +90,14 @@
           <button class="btn btn-outline" onclick="snoozeAll(15)" title="Tạm ngưng cảnh báo 15 phút">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
             <span>Tạm ngưng 15p</span>
+          </button>
+          <button class="btn btn-outline" onclick="openModal('voiceModal')" title="Phát thông báo giọng nói cảnh cáo trực tiếp">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+            <span>Loa cảnh cáo</span>
+          </button>
+          <button id="btnLockRole" class="btn btn-outline" onclick="lockScreen()" title="Khóa màn hình / Đổi vai trò PIN">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span id="roleBtnText">Admin</span>
           </button>
           <button class="btn btn-danger-outline" onclick="triggerSiren()" title="Kích hoạt còi báo động tại phòng trực">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
@@ -213,6 +225,32 @@
         <div id="identitiesGrid" class="identities-grid"></div>
       </section>
 
+      <!-- VIEW 3B: ATTENDANCE (CHAM CONG ICTC) -->
+      <section id="view-attendance" class="view-section">
+        <div class="filter-bar">
+          <div class="toolbar-group">
+            <span class="toolbar-label">Ngày chấm công:</span>
+            <input type="date" id="attDate" class="text-input" onchange="loadAttendance()" />
+            <button class="btn btn-outline" onclick="loadAttendance()">Làm mới</button>
+          </div>
+          <a id="btnExportAtt" class="btn btn-primary" href="/api/attendance/export" download>Xuất bảng chấm công Excel (CSV)</a>
+        </div>
+        <div class="analytics-kpi-grid">
+          <div class="stat-card safe"><span class="stat-label">Đã điểm danh hôm nay</span><strong id="attPresent" class="stat-val">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Đúng giờ</span><strong id="attOnTime" class="stat-val">0</strong></div>
+          <div class="stat-card warn"><span class="stat-label">Đi muộn</span><strong id="attLate" class="stat-val">0</strong></div>
+          <div class="stat-card danger"><span class="stat-label">Chưa ghi nhận</span><strong id="attAbsent" class="stat-val">0</strong></div>
+        </div>
+        <div class="card">
+          <table class="data-table">
+            <thead>
+              <tr><th>Họ và tên</th><th>Chức vụ</th><th>Giờ vào đầu tiên</th><th>Giờ ra gần nhất</th><th>Lượt quét</th><th>Camera</th><th>Trạng thái</th></tr>
+            </thead>
+            <tbody id="attTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- VIEW 4: ANALYTICS -->
       <section id="view-analytics" class="view-section">
         <div class="analytics-kpi-grid">
@@ -268,8 +306,10 @@
           <!-- Multi-camera management -->
           <div class="card">
             <div class="panel-head">
-              <h3>Quản lý Đa Camera (Webcam / RTSP)</h3>
+              <h3>Quản lý Đa Camera (Webcam / RTSP / ONVIF)</h3>
+              <button id="btnOnvifScan" class="btn-sm" onclick="scanOnvifCameras()">Quét Camera LAN (ONVIF)</button>
             </div>
+            <div id="onvifResults" class="onvif-results hidden"></div>
             <div id="camerasList" class="cam-config-list"></div>
             <hr class="sep" />
             <h4 class="sub-head">Thêm Camera mới</h4>
@@ -442,6 +482,48 @@
             </div>
           </div>
 
+          <!-- AI Pack 1-Click, go2rtc WebRTC & RBAC PIN -->
+          <div class="card">
+            <div class="panel-head">
+              <h3>Gói AI Tăng tốc 1-Click, go2rtc WebRTC & Bảo mật PIN</h3>
+            </div>
+            <div class="pro-module-box">
+              <div class="pro-mod-row">
+                <div>
+                  <strong>Gói AI Deep Learning (YuNet + SFace &gt;99%)</strong>
+                  <div id="aiPackMeta" class="muted-text">Đang kiểm tra trạng thái mô hình ONNX...</div>
+                </div>
+                <button id="btnAiPack" class="btn btn-primary btn-xs" onclick="downloadAiPack()">Tải gói AI (~38MB)</button>
+              </div>
+              <div class="pro-mod-row mt-8">
+                <div>
+                  <strong>go2rtc WebRTC Streaming Hub (4–9 Camera siêu mượt)</strong>
+                  <div id="go2rtcMeta" class="muted-text">Đang kiểm tra trạng thái go2rtc...</div>
+                </div>
+                <button id="btnGo2rtc" class="btn btn-outline btn-xs" onclick="downloadGo2rtc()">Tải &amp; Chạy go2rtc</button>
+              </div>
+            </div>
+            <hr class="sep" />
+            <h4 class="sub-head">Phân quyền Trực ban (Mã PIN) &amp; Chấm công tự động</h4>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Mã PIN Quản trị viên (Admin — để trống nếu tắt khóa)</label>
+                <input type="password" id="cfgAdminPin" placeholder="Ví dụ: 123456" />
+              </div>
+              <div class="form-group">
+                <label>Mã PIN Bảo vệ / Trực ban (chỉ xem &amp; xác nhận)</label>
+                <input type="password" id="cfgGuardPin" placeholder="Ví dụ: 0000" />
+              </div>
+              <div class="form-group">
+                <label>Giờ quy định vào làm (Chấm công đúng giờ)</label>
+                <input type="text" id="cfgWorkStart" placeholder="08:05" />
+              </div>
+              <div class="form-group align-end">
+                <label class="checkbox-row"><input type="checkbox" id="cfgAttendance" /> <span>Tự động chấm công nhân sự</span></label>
+              </div>
+            </div>
+          </div>
+
           <!-- License Key & Activation -->
           <div class="card">
             <div class="panel-head">
@@ -606,6 +688,41 @@
         <a id="btnOpenRelease" class="btn btn-outline hidden" target="_blank">Mở trang GitHub Release</a>
         <button class="btn btn-outline" onclick="closeModal('updateModal')">Đóng</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal: Voice Broadcast (2-Way / Speaker Warning) -->
+  <div id="voiceModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Phát Loa Cảnh Cáo Giọng Nói AI (Nam Minh)</h3>
+        <button class="close-btn" onclick="closeModal('voiceModal')" aria-label="Đóng">&times;</button>
+      </div>
+      <p class="modal-desc">Chọn câu cảnh cáo nhanh hoặc nhập nội dung để phát lập tức qua loa máy trực / hệ thống âm thanh.</p>
+      <div class="toolbar-group" style="margin-bottom:10px;">
+        <button class="btn-sm" onclick="sendVoiceText('Chú ý, khu vực giám sát an ninh ICTC, đề nghị quý khách rời khỏi vùng cấm ngay lập tức.')">Cảnh cáo rời vùng cấm</button>
+        <button class="btn-sm" onclick="sendVoiceText('Yêu cầu xuất trình thẻ cán bộ trước camera để hệ thống định danh.')">Yêu cầu xuất trình thẻ</button>
+      </div>
+      <div class="form-group">
+        <label>Nội dung phát tùy chỉnh</label>
+        <input type="text" id="customVoiceInput" placeholder="Nhập thông điệp tiếng Việt..." />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeModal('voiceModal')">Đóng</button>
+        <button class="btn btn-danger" onclick="sendVoiceText(document.getElementById('customVoiceInput').value)">Phát ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: PIN Lock Screen (RBAC) -->
+  <div id="pinLockModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content" style="width:380px;text-align:center;">
+      <h3 style="margin-bottom:6px;">Khóa An ninh ICTC Command Center</h3>
+      <p class="modal-desc">Nhập mã PIN <strong>Admin</strong> (toàn quyền) hoặc <strong>Trực ban</strong> (giám sát &amp; xác nhận).</p>
+      <div class="form-group">
+        <input type="password" id="pinUnlockInput" class="text-input" style="width:100%;text-align:center;font-size:18px;letter-spacing:4px;font-family:var(--font-mono)" placeholder="••••••" onkeydown="if(event.key==='Enter')submitPinLogin()" />
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="submitPinLogin()">Mở khóa hệ thống</button>
     </div>
   </div>
 

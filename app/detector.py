@@ -3,6 +3,7 @@ import time
 import cv2
 import numpy as np
 from app.ai_modules import FireSmokeDetector, score_face_quality
+from app.ai_pack import SFACE_FILE, YUNET_FILE, is_ai_pack_installed
 from app.config import MODELS_DIR, settings
 from app.database import list_known_persons
 
@@ -99,6 +100,8 @@ class SecurityVisionEngine:
         self.mode = "opencv_fallback"
         self.execution_provider = "CPU"
         self.face_app = None
+        self.yunet = None
+        self.sface = None
         self.face_cascade = None
         self.yolo_model = None
         self.hog_person = None
@@ -158,9 +161,8 @@ class SecurityVisionEngine:
             self.face_app.prepare(ctx_id=0, det_size=(640, 640))
             self.mode = "insightface_arcface"
         except Exception as e:
-            print(f"[VisionEngine] InsightFace chua san sang ({e}). Chuyen sang OpenCV Fallback.")
-            self.mode = "opencv_fallback"
-            self.execution_provider = "CPU"
+            print(f"[VisionEngine] InsightFace chua san sang ({e}). Kiem tra goi AI YuNet+SFace...")
+            self._init_yunet_sface()
 
         if settings.yolo_enabled:
             try:
@@ -168,6 +170,26 @@ class SecurityVisionEngine:
                 self.yolo_model = YOLO("yolov8n.pt")
             except Exception:
                 self.yolo_model = None
+
+    def _init_yunet_sface(self):
+        self.yunet = None
+        self.sface = None
+        if is_ai_pack_installed() and hasattr(cv2, "FaceDetectorYN") and hasattr(cv2, "FaceRecognizerSF"):
+            try:
+                self.yunet = cv2.FaceDetectorYN.create(str(YUNET_FILE), "", (320, 320), 0.72, 0.3, 5000)
+                self.sface = cv2.FaceRecognizerSF.create(str(SFACE_FILE), "")
+                self.mode = "opencv_yunet_sface"
+                self.execution_provider = "OpenCV-DNN"
+                return
+            except Exception as e:
+                print(f"[VisionEngine] Khong nap duoc YuNet+SFace ({e}).")
+        self.mode = "opencv_fallback"
+        self.execution_provider = "CPU"
+
+    def reload_models(self):
+        if self.mode != "insightface_arcface":
+            self._init_yunet_sface()
+        self.reload_known_faces()
 
     def reload_known_faces(self):
         records = list_known_persons(include_embeddings=True)
@@ -202,6 +224,22 @@ class SecurityVisionEngine:
             x2, y2 = min(w, x2), min(h, y2)
             crop = image_bgr[y1:y2, x1:x2].copy()
             return f.normed_embedding.tolist(), crop
+
+        if self.mode == "opencv_yunet_sface" and self.yunet is not None and self.sface is not None:
+            h, w = image_bgr.shape[:2]
+            self.yunet.setInputSize((w, h))
+            _, faces = self.yunet.detect(image_bgr)
+            if faces is None or len(faces) == 0:
+                return None, None
+            best = max(faces, key=lambda f: f[2] * f[3])
+            aligned = self.sface.alignCrop(image_bgr, best)
+            feat = self.sface.feature(aligned).flatten().astype(np.float32)
+            norm = np.linalg.norm(feat)
+            if norm > 0:
+                feat = feat / norm
+            x, y, fw, fh = [max(0, int(v)) for v in best[:4]]
+            crop = image_bgr[y : min(h, y + fh), x : min(w, x + fw)].copy()
+            return feat.tolist(), crop
 
         if self.face_cascade is None:
             return None, None
@@ -243,11 +281,13 @@ class SecurityVisionEngine:
         tracks[best_id] = (cx, cy, first_seen, now)
         return best_id, round(now - first_seen, 1)
 
-    def _match_identity(self, emb: np.ndarray) -> tuple[str, str, float, bool]:
+    def _match_identity(self, emb: np.ndarray) -> tuple[int, str, str, str, float, bool]:
         if not self.known_faces:
-            return "Người lạ", "stranger", 0.0, True
+            return 0, "Người lạ", "Khách lạ", "stranger", 0.0, True
 
+        best_pid = 0
         best_name = "Người lạ"
+        best_role = "Khách lạ"
         best_cat = "stranger"
         best_sim = 0.0
         for person in self.known_faces:
@@ -257,14 +297,21 @@ class SecurityVisionEngine:
                 sim = cosine_similarity(emb, ref)
                 if sim > best_sim:
                     best_sim = sim
+                    best_pid = person["id"]
                     best_name = person["name"]
+                    best_role = person.get("role", "Nhân sự")
                     best_cat = person["category"]
 
-        threshold = settings.face_match_threshold if self.mode == "insightface_arcface" else 0.82
+        if self.mode == "insightface_arcface":
+            threshold = settings.face_match_threshold
+        elif self.mode == "opencv_yunet_sface":
+            threshold = max(0.36, settings.face_match_threshold - 0.06)
+        else:
+            threshold = 0.82
         if best_sim >= threshold:
             is_alert = best_cat == "blacklist"
-            return best_name, best_cat, best_sim, is_alert
-        return "Người lạ", "stranger", 0.0 if best_sim < threshold * 0.65 else best_sim, True
+            return best_pid, best_name, best_role, best_cat, best_sim, is_alert
+        return 0, "Người lạ", "Khách lạ", "stranger", 0.0 if best_sim < threshold * 0.65 else best_sim, True
 
     def _detect_persons(self, frame: np.ndarray) -> list[tuple[int, int, int, int]]:
         """Tang 1: Phat hien toan than nguoi bang YOLO (neu co)."""
@@ -302,7 +349,7 @@ class SecurityVisionEngine:
         cx2, cy2 = min(w, fx2 + pad), min(h, fy2 + pad)
         face_crop = frame[cy1:cy2, cx1:cx2].copy()
 
-        name, category, sim, is_stranger = self._match_identity(emb)
+        person_id, name, role, category, sim, is_stranger = self._match_identity(emb)
         is_live, liveness_score = self.liveness.check(face_crop)
         quality_score = score_face_quality(face_crop)
         in_roi = point_in_roi((px1 + px2) / 2.0, (py1 + py2) / 2.0, roi_polygon, w, h)
@@ -326,10 +373,12 @@ class SecurityVisionEngine:
 
         return {
             "track_id": track_id,
+            "person_id": person_id,
             "person_box": person_box,
             "face_box": face_box,
             "face_crop": face_crop,
             "name": name,
+            "role": role,
             "category": category,
             "event_type": event_type,
             "similarity": sim,
@@ -369,6 +418,29 @@ class SecurityVisionEngine:
                 )
                 detections.append(det)
                 matched_face_boxes.append((px1, py1, px2, py2))
+        elif self.mode == "opencv_yunet_sface" and self.yunet is not None and self.sface is not None:
+            self.yunet.setInputSize((w, h))
+            _, faces = self.yunet.detect(frame)
+            if faces is not None:
+                for f in faces:
+                    fx1, fy1, fw, fh = [max(0, int(v)) for v in f[:4]]
+                    fx2, fy2 = min(w, fx1 + fw), min(h, fy1 + fh)
+                    if fw < 24 or fh < 24:
+                        continue
+                    px1 = max(8, fx1 - int(fw * 1.15))
+                    py1 = max(8, fy1 - int(fh * 0.35))
+                    px2 = min(w - 8, fx2 + int(fw * 1.15))
+                    py2 = min(h - 8, fy2 + int(fh * 4.0))
+                    aligned = self.sface.alignCrop(frame, f)
+                    feat = self.sface.feature(aligned).flatten().astype(np.float32)
+                    norm = np.linalg.norm(feat)
+                    if norm > 0:
+                        feat = feat / norm
+                    det = self._build_detection(
+                        frame, camera_id, (fx1, fy1, fx2, fy2), (px1, py1, px2, py2), feat, roi_polygon
+                    )
+                    detections.append(det)
+                    matched_face_boxes.append((px1, py1, px2, py2))
         elif self.face_cascade is not None:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             rects = self.face_cascade.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(48, 48))

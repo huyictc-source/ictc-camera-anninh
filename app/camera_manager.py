@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from app.config import CLIPS_DIR, SNAPSHOTS_DIR, settings
-from app.database import list_cameras, log_security_event, update_event_clip
+from app.database import list_cameras, log_security_event, record_attendance, update_event_clip
 from app.detector import SecurityVisionEngine
 from app.hud_renderer import render_tactical_hud
 
@@ -292,6 +292,17 @@ class CameraWorker:
             if ev_type == "known":
                 self.alert_streak[tid] = 0
                 pname = det["name"]
+                if settings.attendance_enabled and det.get("person_id", 0) > 0:
+                    try:
+                        record_attendance(
+                            person_id=det["person_id"],
+                            person_name=pname,
+                            role=det.get("role", "Nhân sự"),
+                            camera_name=self.name,
+                            work_start_time=settings.work_start_time,
+                        )
+                    except Exception:
+                        pass
                 if now - self.last_known_log_by_name.get(pname, 0) >= 120:
                     self.last_known_log_by_name[pname] = now
                     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")

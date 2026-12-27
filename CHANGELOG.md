@@ -1,5 +1,13 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [3.0.0] - 2026-12-27
+### ICTC Surveillance Enterprise Suite (v3.0.0)
+- **Tự động dò tìm Camera IP mạng LAN (`ONVIF WS-Discovery + RTSP 554 Scanner`)**: Phát hiện camera Hikvision/Dahua/Imou/Ezviz/Tapo trong mạng nội bộ và điền sẵn mẫu RTSP chỉ với 1 click.
+- **Chấm công & Điểm danh Tự động ICTC (`Attendance Module`)**: Tự ghi giờ vào đầu tiên, giờ ra gần nhất, phân loại *Đúng giờ / Đi muộn*, thống kê theo ngày và xuất bảng chấm công tháng Excel (CSV UTF-8 BOM).
+- **Gói AI Tăng tốc 1-Click (`YuNet + SFace Deep Learning ONNX >99%`)**: Tải trực tiếp 2 mô hình OpenCV Zoo chính hãng vào `Documents\ICTC_Camera_Data\models` và kích hoạt nóng ngay trên bản cài `.exe` không cần cài Python/C++.
+- **go2rtc WebRTC Streaming Hub & Loa Cảnh cáo Giọng nói AI**: Tải & khởi chạy `go2rtc` 1-Click cho lưới đa camera siêu mượt, kèm nút **Loa cảnh cáo** phát thông điệp giọng Nam Minh tùy chỉnh tức thì.
+- **Khóa màn hình mã PIN & Phân quyền Trực ban (`RBAC`)**: Hỗ trợ mã PIN riêng cho `Admin` (toàn quyền) và `Bảo vệ / Trực ban` (chỉ giám sát, xác nhận sự kiện, bật còi — chặn xóa dữ liệu/cấu hình).
+
 ## [2.3.0] - 2026-12-27
 ### Hiệu năng Camera tối đa & Lưu dữ liệu trực tiếp tại thư mục máy
 - **Kiến trúc Đa luồng Tách biệt (Decoupled Capture + Async AI Thread)**: Luồng thu hình camera chạy hết công suất gốc (Full HD 1080p / MJPG / 30–60 FPS, `CAP_PROP_BUFFERSIZE=1`) không bao giờ bị giật/khựng khi AI đang nhận diện.
