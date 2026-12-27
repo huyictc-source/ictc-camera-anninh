@@ -1,5 +1,10 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [2.2.1] - 2026-12-27
+### Sửa lỗi quan trọng (Hotfix Desktop Windows)
+- **Khắc phục lỗi `127.0.0.1 refused to connect` trên bản cài đặt `.exe` (`--noconsole`)**: Chuyển hướng `sys.stdout`/`sys.stderr` sang `data/app.log` và cấu hình `uvicorn.Config(..., log_config=None)` để máy chủ điều khiển nội bộ khởi chạy ổn định 100% trong cửa sổ Desktop `pywebview`.
+- Tự động tìm cổng trống dự phòng nếu cổng `8090` đang bận và thêm lối tắt **Mở trên trình duyệt Web** dưới System Tray.
+
 ## [2.2.0] - 2026-12-27
 ### Bản Thương mại / Chuyên nghiệp (PRO Edition)
 - **Đóng gói 01 File Cài đặt Duy nhất (`ICTC_Camera_AnNinh_Setup_v2.2.0.exe`)**: Trình cài đặt Inno Setup 6 chuẩn Windows (Shortcut Desktop, Start Menu, Khởi động cùng Windows, Uninstaller sạch, hỗ trợ nâng cấp im lặng `/VERYSILENT`).
