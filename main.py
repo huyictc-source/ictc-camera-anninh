@@ -18,8 +18,10 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.camera_manager import CameraManager
-from app.config import BASE_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
-from app.updater import check_github_update
+from app.config import BASE_DIR, CLIPS_DIR, EMAP_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
+from app.licensing import activate_license_key, get_license_status
+from app.system_tools import create_backup_bytes, get_autostart_enabled, restore_backup_bytes, set_autostart_enabled
+from app.updater import check_github_update, get_update_progress, start_download_and_install_async
 from app.version import APP_VERSION
 from app.database import (
     add_camera,
@@ -32,10 +34,14 @@ from app.database import (
     get_camera,
     get_event,
     init_db,
+    list_audit_logs,
     list_cameras,
+    list_emap_pins,
     list_known_persons,
     list_recent_events,
+    log_audit,
     log_security_event,
+    save_emap_pin,
     update_camera,
     update_event_ai_summary,
     update_event_status,
@@ -182,6 +188,8 @@ telegram_two_way = TelegramTwoWayWorker(
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 app.mount("/snapshots", StaticFiles(directory=str(SNAPSHOTS_DIR)), name="snapshots")
 app.mount("/known_faces", StaticFiles(directory=str(KNOWN_FACES_DIR)), name="known_faces")
+app.mount("/clips", StaticFiles(directory=str(CLIPS_DIR)), name="clips")
+app.mount("/emap_files", StaticFiles(directory=str(EMAP_DIR)), name="emap_files")
 
 
 @app.get("/")
@@ -230,6 +238,13 @@ def api_list_cameras():
 
 @app.post("/api/cameras")
 def api_add_camera(payload: dict):
+    lic = get_license_status()
+    current_cams = list_cameras()
+    if len(current_cams) >= lic["max_cameras"]:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Gói bản quyền hiện tại ({lic['tier_label']}) chỉ hỗ trợ tối đa {lic['max_cameras']} camera. Vui lòng nâng cấp License Key!",
+        )
     name = (payload.get("name") or "").strip()
     source = str(payload.get("source") or "").strip()
     sub_source = str(payload.get("sub_source") or "").strip()
@@ -237,6 +252,7 @@ def api_add_camera(payload: dict):
         raise HTTPException(status_code=400, detail="Vui lòng nhập tên camera và nguồn video (0 hoặc rtsp://...).")
     cam_id = add_camera(name=name, source=source, sub_source=sub_source, enabled=bool(payload.get("enabled", True)))
     camera_manager.sync_from_db()
+    log_audit("ADD_CAMERA", f"Thêm camera #{cam_id}: {name} ({source})")
     return {"ok": True, "id": cam_id}
 
 
@@ -256,6 +272,7 @@ def api_delete_camera(camera_id: int):
         raise HTTPException(status_code=400, detail="Hệ thống cần giữ lại ít nhất 1 camera.")
     delete_camera(camera_id)
     camera_manager.sync_from_db()
+    log_audit("DELETE_CAMERA", f"Xóa camera #{camera_id}")
     return {"ok": True}
 
 
@@ -266,6 +283,7 @@ def api_save_camera_roi(camera_id: int, payload: dict):
         raise HTTPException(status_code=400, detail="Dữ liệu đa giác ROI không hợp lệ.")
     update_camera(camera_id, {"roi_polygon": pts})
     camera_manager.sync_from_db()
+    log_audit("UPDATE_ROI", f"Cập nhật Vùng Cấm ROI camera #{camera_id} ({len(pts)} đỉnh)")
     return {"ok": True, "points": len(pts)}
 
 
@@ -313,6 +331,8 @@ def api_status():
     summary = get_analytics_summary(days=7)
     return {
         "version": APP_VERSION,
+        "license": get_license_status(),
+        "autostart": get_autostart_enabled(),
         "engine_mode": vision_engine.mode,
         "execution_provider": vision_engine.execution_provider,
         "liveness_engine": vision_engine.liveness.engine,
@@ -585,6 +605,127 @@ def api_test_alert(camera_id: int | None = None):
 @app.get("/api/update/check")
 def api_check_update():
     return check_github_update()
+
+
+@app.post("/api/update/download")
+def api_start_update_download(payload: dict):
+    dl_url = (payload.get("download_url") or "").strip()
+    if not dl_url:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn tải bản cập nhật.")
+    start_download_and_install_async(
+        download_url=dl_url,
+        asset_name=payload.get("asset_name", ""),
+        checksum_url=payload.get("checksum_url", ""),
+        launch_installer=bool(payload.get("launch_installer", True)),
+    )
+    log_audit("AUTO_UPDATE", f"Bắt đầu tải bản cập nhật: {payload.get('asset_name', dl_url)}")
+    return {"ok": True}
+
+
+@app.get("/api/update/progress")
+def api_update_progress():
+    return get_update_progress()
+
+
+# ================= LICENSE, AUDIT, BACKUP & E-MAP =================
+
+@app.get("/api/license")
+def api_get_license():
+    return get_license_status()
+
+
+@app.post("/api/license/activate")
+def api_activate_license(payload: dict):
+    key = (payload.get("license_key") or "").strip()
+    ok, res = activate_license_key(key)
+    if not ok:
+        raise HTTPException(status_code=400, detail=res.get("error", "Key bản quyền không hợp lệ."))
+    log_audit("ACTIVATE_LICENSE", f"Kích hoạt gói {res.get('tier_label')} (Hết hạn: {res.get('expires_at')})")
+    return {"ok": True, "license": res}
+
+
+@app.get("/api/system/autostart")
+def api_get_autostart():
+    return {"enabled": get_autostart_enabled()}
+
+
+@app.post("/api/system/autostart")
+def api_set_autostart(payload: dict):
+    enabled = bool(payload.get("enabled", False))
+    ok, msg = set_autostart_enabled(enabled)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    log_audit("AUTOSTART", msg)
+    return {"ok": True, "enabled": enabled, "message": msg}
+
+
+@app.get("/api/system/backup")
+def api_download_backup():
+    raw = create_backup_bytes()
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    log_audit("BACKUP", f"Xuất file sao lưu ictc_backup_{stamp}.ictcbackup")
+    return Response(
+        content=raw,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="ictc_backup_{stamp}.ictcbackup"'},
+    )
+
+
+@app.post("/api/system/restore")
+async def api_restore_backup(file: UploadFile = File(...)):
+    raw = await file.read()
+    ok, msg = restore_backup_bytes(raw)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    settings.reload()
+    init_db()
+    vision_engine.reload_known_faces()
+    camera_manager.sync_from_db()
+    log_audit("RESTORE", f"Khôi phục dữ liệu từ {file.filename}")
+    return {"ok": True, "message": msg}
+
+
+@app.get("/api/audit")
+def api_list_audit():
+    return list_audit_logs(80)
+
+
+@app.get("/api/emap")
+def api_get_emap():
+    floor_img = ""
+    for f in sorted(EMAP_DIR.glob("floorplan.*")):
+        floor_img = f"/emap_files/{f.name}?t={int(f.stat().st_mtime)}"
+        break
+    return {
+        "image_url": floor_img,
+        "pins": list_emap_pins(),
+        "cameras": camera_manager.status_list(),
+    }
+
+
+@app.post("/api/emap/upload")
+async def api_upload_emap(file: UploadFile = File(...)):
+    ext = Path(file.filename or "map.png").suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh PNG/JPG/WEBP cho sơ đồ mặt bằng.")
+    for old in EMAP_DIR.glob("floorplan.*"):
+        old.unlink(missing_ok=True)
+    target = EMAP_DIR / f"floorplan{ext}"
+    target.write_bytes(await file.read())
+    log_audit("UPLOAD_EMAP", f"Tải lên sơ đồ mặt bằng ({file.filename})")
+    return {"ok": True, "image_url": f"/emap_files/{target.name}?t={int(time.time())}"}
+
+
+@app.post("/api/emap/pin")
+def api_save_emap_pin(payload: dict):
+    cid = int(payload.get("camera_id", 0))
+    x = float(payload.get("x_norm", 0.5))
+    y = float(payload.get("y_norm", 0.5))
+    if cid <= 0:
+        raise HTTPException(status_code=400, detail="Thiếu camera_id.")
+    save_emap_pin(cid, max(0.02, min(0.98, x)), max(0.02, min(0.98, y)))
+    log_audit("UPDATE_EMAP_PIN", f"Cập nhật vị trí Camera #{cid} trên sơ đồ mặt bằng")
+    return {"ok": True}
 
 
 @app.get("/api/settings")

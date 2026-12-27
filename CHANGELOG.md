@@ -1,5 +1,15 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [2.2.0] - 2026-12-27
+### Bản Thương mại / Chuyên nghiệp (PRO Edition)
+- **Đóng gói 01 File Cài đặt Duy nhất (`ICTC_Camera_AnNinh_Setup_v2.2.0.exe`)**: Trình cài đặt Inno Setup 6 chuẩn Windows (Shortcut Desktop, Start Menu, Khởi động cùng Windows, Uninstaller sạch, hỗ trợ nâng cấp im lặng `/VERYSILENT`).
+- **Tự động Cập nhật 1-Click trong ứng dụng (In-App Auto-Updater)**: Tải trực tiếp file `Setup.exe` mới nhất từ GitHub Releases có thanh tiến trình `%`, kiểm tra toàn vẹn `SHA-256`, tự động cài đè và khởi động lại ứng dụng.
+- **Hệ thống Key Bản quyền gắn phần cứng (`HWID`)**: Hỗ trợ dùng thử 14 ngày (`TRIAL`), kích hoạt offline chữ ký mật mã `HMAC-SHA256` (`PRO` / `ENTERPRISE`), kèm công cụ cấp Key nội bộ `tools/ictc_keygen.py`.
+- **Ghi hình Clip Sự kiện 10s (Pre/Post-Roll MP4)**: Bộ đệm vòng RAM ghi 5 giây trước + 4–5 giây sau sự kiện, phát lại trực tiếp ngay trong Evidence Lightbox.
+- **Sơ đồ Mặt bằng Trực quan (Interactive E-Map)**: Tải ảnh mặt bằng ICTC, ghim vị trí các camera, nhấp nháy đỏ khi có báo động, click mở thẳng khung xem trực tiếp.
+- **Giám sát Sức khỏe Camera & Chống phá hoại (`camera_tamper`)**: Cảnh báo khẩn khi camera bị che ống kính hoặc đứt kết nối kéo dài.
+- **Sao lưu / Khôi phục 1-Click (`.ictcbackup`), Khởi động cùng Windows & Nhật ký Kiểm toán (Audit Log)**.
+
 ## [2.1.0] - 2026-12-27
 ### Tính năng AI mới
 - **Chống lọt Người chưa lộ mặt (`person_no_face`)**: Phát hiện người quay lưng, đội mũ hoặc đeo khẩu trang bước vào Vùng Cấm (ROI).

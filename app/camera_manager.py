@@ -1,3 +1,4 @@
+from collections import deque
 import sys
 import threading
 import time
@@ -7,8 +8,8 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from app.config import SNAPSHOTS_DIR, settings
-from app.database import list_cameras, log_security_event
+from app.config import CLIPS_DIR, SNAPSHOTS_DIR, settings
+from app.database import list_cameras, log_security_event, update_event_clip
 from app.detector import SecurityVisionEngine
 from app.hud_renderer import render_tactical_hud
 
@@ -65,6 +66,13 @@ class CameraWorker:
         self.alert_streak: dict[int, int] = {}
         # Best-Shot Selection: track_id -> (quality_score, rendered_hud, face_crop)
         self.best_shot_by_track: dict[int, tuple[float, np.ndarray, np.ndarray]] = {}
+        # Pre-roll ring buffer (640x360 ~ 4-5s) + Tamper detection state
+        self._ring_buffer: deque = deque(maxlen=40)
+        self._ever_connected = False
+        self._disconnect_since = 0.0
+        self._occluded_since = 0.0
+        self._last_tamper_alert = 0.0
+        self._last_alert_ts = 0.0
 
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -261,6 +269,9 @@ class CameraWorker:
                 dwell_seconds=det.get("dwell_seconds", 0.0),
                 quality_score=best_q,
             )
+            self._last_alert_ts = now
+            if settings.clip_recording_enabled and self._ring_buffer:
+                self._start_clip_export(event_id, list(self._ring_buffer), f"clip_{stamp}_c{self.camera_id}_ev{event_id}.mp4")
             if self.on_event:
                 self.on_event({
                     "event_id": event_id,
@@ -281,6 +292,76 @@ class CameraWorker:
                     "notify": armed or ev_type == "fire_smoke",
                 })
 
+    def _start_clip_export(self, event_id: int, pre_frames: list[np.ndarray], clip_name: str):
+        """Ghi clip su kien Pre-Roll (5s truoc) + Post-Roll (4s sau) thanh file .mp4."""
+        def _rec():
+            try:
+                post_frames = []
+                for _ in range(32):
+                    if not self.running:
+                        break
+                    with self.lock:
+                        f = self.hud_frame
+                    if f is not None:
+                        post_frames.append(cv2.resize(f, (640, 360)))
+                    time.sleep(0.12)
+                all_frames = pre_frames + post_frames
+                if not all_frames:
+                    return
+                out_path = CLIPS_DIR / clip_name
+                fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+                writer = cv2.VideoWriter(str(out_path), fourcc, 8.0, (640, 360))
+                for fr in all_frames:
+                    writer.write(fr)
+                writer.release()
+                if out_path.exists() and out_path.stat().st_size > 1024:
+                    update_event_clip(event_id, clip_name)
+            except Exception:
+                pass
+
+        threading.Thread(target=_rec, daemon=True).start()
+
+    def _emit_tamper_alert(self, reason: str, frame: np.ndarray):
+        now = time.time()
+        if not settings.tamper_alert_enabled or now - self._last_tamper_alert < 120:
+            return
+        self._last_tamper_alert = now
+        self._last_alert_ts = now
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        snap_name = f"tamper_{stamp}_c{self.camera_id}.jpg"
+        snap_path = SNAPSHOTS_DIR / snap_name
+        cv2.imwrite(str(snap_path), frame)
+        event_id = log_security_event(
+            track_id=0,
+            camera_name=self.name,
+            person_name=reason,
+            is_stranger=True,
+            similarity=0.0,
+            snapshot_file=snap_name,
+            face_crop_file=snap_name,
+            notified_channels="Zalo/Telegram/TTS",
+            camera_id=self.camera_id,
+            event_type="camera_tamper",
+            liveness_score=1.0,
+        )
+        if self.on_event:
+            self.on_event({
+                "event_id": event_id,
+                "camera_id": self.camera_id,
+                "camera_name": self.name,
+                "track_id": 0,
+                "person_name": reason,
+                "event_type": "camera_tamper",
+                "is_stranger": True,
+                "similarity": 0.0,
+                "liveness_score": 100.0,
+                "snapshot_file": snap_name,
+                "face_crop_file": snap_name,
+                "snapshot_path": snap_path,
+                "face_crop_path": snap_path,
+                "notify": True,
+            })
+
     def _loop(self):
         self._open_camera()
         frame_idx = 0
@@ -299,13 +380,32 @@ class CameraWorker:
                 with self.lock:
                     self.raw_frame = placeholder
                     self.hud_frame = placeholder
+                if self._ever_connected:
+                    if self._disconnect_since == 0.0:
+                        self._disconnect_since = time.time()
+                    elif time.time() - self._disconnect_since >= 30.0:
+                        self._emit_tamper_alert("Camera mất tín hiệu / Đứt kết nối", placeholder)
                 time.sleep(2.0)
                 if self.running:
                     self._open_camera()
                 continue
 
             self.connected = True
+            self._ever_connected = True
+            self._disconnect_since = 0.0
             frame_idx += 1
+
+            # Kiem tra che ong kinh / xit son (do bien thien pixel qua thap > 15s)
+            if settings.tamper_alert_enabled and frame_idx % 10 == 0:
+                small_g = cv2.cvtColor(cv2.resize(frame, (160, 90)), cv2.COLOR_BGR2GRAY)
+                if float(np.std(small_g)) < 6.5:
+                    if self._occluded_since == 0.0:
+                        self._occluded_since = time.time()
+                    elif time.time() - self._occluded_since >= 15.0:
+                        self._emit_tamper_alert("Nghi bị che ống kính / Màn hình tối", frame)
+                else:
+                    self._occluded_since = 0.0
+
             if frame_idx % 2 == 0:
                 last_detections = self.vision_engine.process_frame(
                     frame, camera_id=self.camera_id, roi_polygon=self.roi_polygon
@@ -316,6 +416,8 @@ class CameraWorker:
                 if self.hud_enabled
                 else frame.copy()
             )
+            if frame_idx % 3 == 0:
+                self._ring_buffer.append(cv2.resize(rendered, (640, 360)))
             self._handle_detections(rendered, last_detections)
 
             now = time.time()
@@ -392,5 +494,6 @@ class CameraManager:
                     "fps": w.fps if w else 0.0,
                     "snoozed": w.is_snoozed() if w else False,
                     "hud_enabled": w.hud_enabled if w else True,
+                    "recent_alert": (time.time() - w._last_alert_ts < 30.0) if w else False,
                 })
         return out

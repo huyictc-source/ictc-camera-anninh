@@ -17,12 +17,15 @@ load_dotenv(ENV_PATH)
 DATA_DIR = BASE_DIR / "data"
 KNOWN_FACES_DIR = DATA_DIR / "known_faces"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"
+CLIPS_DIR = DATA_DIR / "clips"
+EMAP_DIR = DATA_DIR / "emap"
+UPDATES_DIR = DATA_DIR / "updates"
 MODELS_DIR = DATA_DIR / "models"
 TTS_CACHE_DIR = DATA_DIR / "tts_cache"
 ASSETS_DIR = BUNDLE_DIR / "assets" if (BUNDLE_DIR / "assets").exists() else (BASE_DIR / "assets")
 DB_PATH = DATA_DIR / "security.db"
 
-for folder in (DATA_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, MODELS_DIR, TTS_CACHE_DIR, BASE_DIR / "assets"):
+for folder in (DATA_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, CLIPS_DIR, EMAP_DIR, UPDATES_DIR, MODELS_DIR, TTS_CACHE_DIR, BASE_DIR / "assets"):
     folder.mkdir(parents=True, exist_ok=True)
 
 
@@ -86,7 +89,10 @@ class Settings:
         self.tts_voice = os.getenv("TTS_VOICE", "vi-VN-NamMinhNeural").strip()
         self.desktop_popup_enabled = _as_bool(os.getenv("DESKTOP_POPUP_ENABLED"), True)
 
-        # Storage Retention & Server
+        # Storage Retention, PRO VMS & Server
+        self.clip_recording_enabled = _as_bool(os.getenv("CLIP_RECORDING_ENABLED"), True)
+        self.tamper_alert_enabled = _as_bool(os.getenv("TAMPER_ALERT_ENABLED"), True)
+        self.admin_pin = os.getenv("ADMIN_PIN", "").strip()
         self.retention_days = int(os.getenv("RETENTION_DAYS", "30"))
         self.host = os.getenv("HOST", "127.0.0.1")
         self.port = int(os.getenv("PORT", "8090"))
@@ -126,6 +132,9 @@ class Settings:
             "TTS_ENABLED": self.tts_enabled,
             "TTS_VOICE": self.tts_voice,
             "DESKTOP_POPUP_ENABLED": self.desktop_popup_enabled,
+            "CLIP_RECORDING_ENABLED": self.clip_recording_enabled,
+            "TAMPER_ALERT_ENABLED": self.tamper_alert_enabled,
+            "ADMIN_PIN_SET": bool(self.admin_pin),
             "RETENTION_DAYS": self.retention_days,
         }
 

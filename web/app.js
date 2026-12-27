@@ -14,11 +14,13 @@ const state = {
 
 const VIEW_TITLES = {
   live: "Trung tâm Giám sát Trực tiếp",
+  emap: "Sơ đồ Mặt bằng Trực quan (E-Map)",
   events: "Sự kiện & Bằng chứng An ninh",
   identities: "Hồ sơ Định danh Khuôn mặt",
   analytics: "Thống kê & Báo cáo Hệ sinh thái",
   settings: "Cấu hình Hệ sinh thái ICTC",
 };
+let latestUpdateInfo = null;
 
 // ================= CLOCK & TOAST =================
 setInterval(() => {
@@ -46,12 +48,15 @@ function switchView(view) {
   });
   document.getElementById("pageTitle").textContent = VIEW_TITLES[view] || "ICTC Guard";
 
+  if (view === "emap") loadEmap();
   if (view === "events") loadEvents();
   if (view === "identities") loadKnownPersons();
   if (view === "analytics") loadAnalytics();
   if (view === "settings") {
     loadSettings();
     loadCameras();
+    loadLicense();
+    loadAuditLogs();
   }
 }
 
@@ -115,6 +120,13 @@ async function loadStatus() {
     if (d.version) {
       const vb = document.getElementById("appVersionBadge");
       if (vb) vb.textContent = `AI Surveillance v${d.version}`;
+    }
+    if (d.license) {
+      const sb = document.getElementById("sidebarLicBadge");
+      if (sb) {
+        sb.textContent = d.license.tier_label;
+        sb.className = `pill ${d.license.tier === "FREE" ? "pill-warn" : "pill-safe"}`;
+      }
     }
     document.getElementById("engineMeta").textContent =
       `${d.engine_mode.toUpperCase()} (${d.execution_provider}) · ${d.fps} FPS · Liveness: ${d.liveness_enabled ? "ON" : "OFF"}`;
@@ -294,6 +306,7 @@ async function loadEvents() {
 }
 
 function _eventBadge(ev) {
+  if (ev.event_type === "camera_tamper") return `<span class="pill pill-danger">PHÁ HOẠI / MẤT TÍN HIỆU</span>`;
   if (ev.event_type === "fire_smoke") return `<span class="pill pill-danger">CHÁY / KHÓI</span>`;
   if (ev.event_type === "loitering") return `<span class="pill pill-danger">LẢNG VẢNG (${ev.dwell_seconds || 0}s)</span>`;
   if (ev.event_type === "person_no_face") return `<span class="pill pill-warn">CHƯA LỘ MẶT</span>`;
@@ -359,6 +372,15 @@ function openEvidence(eventId) {
   document.getElementById("evModalTitle").textContent = `Bằng chứng Sự kiện #${ev.id} — ${ev.camera_name}`;
   document.getElementById("evModalSnap").src = `/snapshots/${ev.snapshot_file}`;
   document.getElementById("evModalCrop").src = `/snapshots/${ev.face_crop_file || ev.snapshot_file}`;
+  const clipWrap = document.getElementById("evClipWrap");
+  const vid = document.getElementById("evModalVideo");
+  if (ev.clip_file) {
+    vid.src = `/clips/${ev.clip_file}`;
+    clipWrap.classList.remove("hidden");
+  } else {
+    vid.removeAttribute("src");
+    clipWrap.classList.add("hidden");
+  }
   document.getElementById("evModalDetails").innerHTML = `
     <div><strong>Đối tượng:</strong> ${ev.person_name}</div>
     <div><strong>Loại sự kiện:</strong> ${ev.event_type}</div>
@@ -653,6 +675,10 @@ async function loadSettings() {
   document.getElementById("cfgSound").checked = s.SOUND_ALERT_ENABLED;
   document.getElementById("cfgTts").checked = s.TTS_ENABLED;
   document.getElementById("cfgPopup").checked = s.DESKTOP_POPUP_ENABLED;
+  document.getElementById("cfgClipRec").checked = s.CLIP_RECORDING_ENABLED;
+  document.getElementById("cfgTamper").checked = s.TAMPER_ALERT_ENABLED;
+  const asRes = await fetch("/api/system/autostart").then((r) => r.json());
+  document.getElementById("cfgAutostart").checked = Boolean(asRes.enabled);
 
   document.getElementById("cfgZaloEnabled").checked = s.ZALO_ENABLED;
   document.getElementById("cfgZaloUrl").value = s.ZALO_BOT_WEBHOOK_URL;
@@ -689,6 +715,8 @@ async function saveSettings() {
     SOUND_ALERT_ENABLED: document.getElementById("cfgSound").checked,
     TTS_ENABLED: document.getElementById("cfgTts").checked,
     DESKTOP_POPUP_ENABLED: document.getElementById("cfgPopup").checked,
+    CLIP_RECORDING_ENABLED: document.getElementById("cfgClipRec").checked,
+    TAMPER_ALERT_ENABLED: document.getElementById("cfgTamper").checked,
     ZALO_ENABLED: document.getElementById("cfgZaloEnabled").checked,
     ZALO_BOT_WEBHOOK_URL: document.getElementById("cfgZaloUrl").value.trim(),
     ZALO_ACCESS_TOKEN: document.getElementById("cfgZaloToken").value.trim(),
@@ -736,19 +764,190 @@ async function triggerSiren() {
 }
 
 async function checkAppUpdate() {
-  showToast("Đang kiểm tra phiên bản mới trên GitHub...", "info");
+  openModal("updateModal");
+  document.getElementById("updTitle").textContent = "Đang kiểm tra bản cập nhật...";
+  document.getElementById("updMessage").textContent = "Đang kết nối GitHub Releases của ICTC...";
+  document.getElementById("updNotes").classList.add("hidden");
+  document.getElementById("updProgressWrap").classList.add("hidden");
+  document.getElementById("btnAutoInstall").classList.add("hidden");
+  document.getElementById("btnOpenRelease").classList.add("hidden");
+
   try {
     const res = await fetch("/api/update/check");
     const d = await res.json();
-    if (d.has_update) {
-      showToast(`Có phiên bản mới v${d.latest_version}! Đang mở trang tải về...`, "safe");
-      window.open(d.download_url || d.release_url, "_blank");
-    } else {
-      showToast(d.message || `Đang dùng bản mới nhất v${d.current_version}.`, "safe");
+    latestUpdateInfo = d;
+    document.getElementById("updTitle").textContent = d.has_update
+      ? `Có phiên bản mới: v${d.latest_version}`
+      : `Phiên bản hiện tại: v${d.current_version}`;
+    document.getElementById("updMessage").textContent = d.message;
+    if (d.release_notes) {
+      const notes = document.getElementById("updNotes");
+      notes.textContent = d.release_notes;
+      notes.classList.remove("hidden");
+    }
+    if (d.release_url) {
+      const link = document.getElementById("btnOpenRelease");
+      link.href = d.release_url;
+      link.classList.remove("hidden");
+    }
+    if (d.has_update && d.download_url) {
+      document.getElementById("btnAutoInstall").classList.remove("hidden");
     }
   } catch (_) {
-    showToast("Không thể kết nối GitHub để kiểm tra cập nhật.", "danger");
+    document.getElementById("updMessage").textContent = "Không thể kết nối máy chủ GitHub.";
   }
+}
+
+async function startAutoUpdate() {
+  if (!latestUpdateInfo || !latestUpdateInfo.download_url) return;
+  document.getElementById("btnAutoInstall").disabled = true;
+  document.getElementById("updProgressWrap").classList.remove("hidden");
+  await fetch("/api/update/download", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      download_url: latestUpdateInfo.download_url,
+      asset_name: latestUpdateInfo.asset_name,
+      checksum_url: latestUpdateInfo.checksum_url,
+      launch_installer: true,
+    }),
+  });
+  const timer = setInterval(async () => {
+    const p = await fetch("/api/update/progress").then((r) => r.json());
+    document.getElementById("updProgressBar").style.width = `${p.progress}%`;
+    document.getElementById("updProgressText").textContent = `${p.message} (${p.downloaded_mb}/${p.total_mb} MB · ${p.progress}%)`;
+    if (["installing", "ready", "error"].includes(p.status)) {
+      clearInterval(timer);
+      document.getElementById("btnAutoInstall").disabled = false;
+    }
+  }, 600);
+}
+
+// ================= LICENSE, SYSTEM, AUDIT & E-MAP =================
+async function loadLicense() {
+  const lic = await fetch("/api/license").then((r) => r.json());
+  document.getElementById("licHwid").textContent = lic.hwid;
+  document.getElementById("licTierLabel").textContent = lic.tier_label;
+  document.getElementById("licExpires").textContent = lic.expires_at;
+  document.getElementById("licMaxCams").textContent = `${lic.max_cameras} Camera`;
+  const pill = document.getElementById("licStatusPill");
+  pill.textContent = lic.tier;
+  pill.className = `pill ${lic.active ? "pill-safe" : "pill-danger"}`;
+}
+
+function copyHwid() {
+  const txt = document.getElementById("licHwid").textContent;
+  navigator.clipboard?.writeText(txt);
+  showToast(`Đã sao chép mã máy: ${txt}`, "info");
+}
+
+async function activateLicense() {
+  const key = document.getElementById("licKeyInput").value.trim();
+  if (!key) return showToast("Vui lòng nhập License Key!", "danger");
+  const res = await fetch("/api/license/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ license_key: key }),
+  });
+  const data = await res.json();
+  if (!res.ok) return showToast(data.detail || "Key không hợp lệ!", "danger");
+  document.getElementById("licKeyInput").value = "";
+  showToast(`Kích hoạt thành công gói ${data.license.tier_label}!`, "safe");
+  loadLicense();
+  loadStatus();
+  loadAuditLogs();
+}
+
+async function toggleAutostart(enabled) {
+  const res = await fetch("/api/system/autostart", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  const data = await res.json();
+  showToast(data.message || "Đã cập nhật khởi động cùng Windows.", res.ok ? "safe" : "danger");
+}
+
+async function uploadRestoreFile(input) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  const res = await fetch("/api/system/restore", { method: "POST", body: fd });
+  const data = await res.json();
+  input.value = "";
+  showToast(data.message || data.detail, res.ok ? "safe" : "danger");
+  if (res.ok) {
+    loadCameras();
+    loadKnownPersons();
+    loadSettings();
+  }
+}
+
+async function loadAuditLogs() {
+  const list = await fetch("/api/audit").then((r) => r.json());
+  const tb = document.getElementById("auditTableBody");
+  if (!tb) return;
+  tb.innerHTML = list.length
+    ? list.map((a) => `<tr><td style="font-family:var(--font-mono);font-size:11px">${a.created_at}</td><td><span class="pill pill-muted">${a.action}</span></td><td>${a.detail}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="muted-text">Chưa có nhật ký kiểm toán.</td></tr>`;
+}
+
+async function loadEmap() {
+  const data = await fetch("/api/emap").then((r) => r.json());
+  const sel = document.getElementById("emapCamSelect");
+  sel.innerHTML = data.cameras.map((c) => `<option value="${c.id}">${c.name} (#${c.id})</option>`).join("");
+
+  const img = document.getElementById("emapImg");
+  const empty = document.getElementById("emapEmpty");
+  if (data.image_url) {
+    img.src = data.image_url;
+    img.classList.remove("hidden");
+    empty.classList.add("hidden");
+  } else {
+    img.classList.add("hidden");
+    empty.classList.remove("hidden");
+  }
+
+  const camMap = Object.fromEntries(data.cameras.map((c) => [c.id, c]));
+  const layer = document.getElementById("emapPinsLayer");
+  layer.innerHTML = data.pins
+    .filter((p) => camMap[p.camera_id])
+    .map((p) => {
+      const c = camMap[p.camera_id];
+      const cls = c.recent_alert ? "alert" : c.connected ? "" : "offline";
+      return `<div class="emap-pin ${cls}" style="left:${p.x_norm * 100}%;top:${p.y_norm * 100}%" onclick="event.stopPropagation();selectFocusCamera(${c.id});switchView('live')">
+        <span class="status-dot ${c.connected ? "online" : "offline"}"></span>
+        <span>${c.name}</span>
+      </div>`;
+    })
+    .join("");
+}
+
+async function uploadEmapFile(input) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  const res = await fetch("/api/emap/upload", { method: "POST", body: fd });
+  input.value = "";
+  if (res.ok) {
+    showToast("Đã tải sơ đồ mặt bằng lên thành công!", "safe");
+    loadEmap();
+  }
+}
+
+async function onEmapClick(ev) {
+  const camId = Number(document.getElementById("emapCamSelect").value);
+  if (!camId) return;
+  const rect = ev.currentTarget.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) / rect.width;
+  const y = (ev.clientY - rect.top) / rect.height;
+  await fetch("/api/emap/pin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ camera_id: camId, x_norm: x, y_norm: y }),
+  });
+  showToast("Đã lưu vị trí Camera trên sơ đồ mặt bằng!", "safe");
+  loadEmap();
 }
 
 // ================= INIT =================

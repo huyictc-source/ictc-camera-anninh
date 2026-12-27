@@ -89,6 +89,29 @@ def init_db():
         _ensure_column(conn, "security_events", "ai_summary", "TEXT DEFAULT ''")
         _ensure_column(conn, "security_events", "dwell_seconds", "REAL DEFAULT 0.0")
         _ensure_column(conn, "security_events", "quality_score", "REAL DEFAULT 0.0")
+        _ensure_column(conn, "security_events", "clip_file", "TEXT DEFAULT ''")
+
+        # 5. Audit Logs (Nhat ky kiem toan bao mat)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor TEXT DEFAULT 'Admin',
+                role TEXT DEFAULT 'admin',
+                action TEXT NOT NULL,
+                detail TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        # 6. E-Map Pins (Vi tri camera tren so do mat bang)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS emap_pins (
+                camera_id INTEGER PRIMARY KEY,
+                x_norm REAL NOT NULL,
+                y_norm REAL NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
 
         # Seed default camera if table is empty
         cam_count = conn.execute("SELECT COUNT(*) AS c FROM cameras").fetchone()["c"]
@@ -332,6 +355,48 @@ def update_event_ai_summary(event_id: int, ai_summary: str):
         conn.commit()
 
 
+def update_event_clip(event_id: int, clip_file: str):
+    with get_conn() as conn:
+        conn.execute("UPDATE security_events SET clip_file = ? WHERE id = ?", (clip_file, event_id))
+        conn.commit()
+
+
+# ================= AUDIT LOGS & E-MAP =================
+
+def log_audit(action: str, detail: str = "", actor: str = "Admin", role: str = "admin"):
+    now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO audit_logs (actor, role, action, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            (actor, role, action, detail, now),
+        )
+        conn.commit()
+
+
+def list_audit_logs(limit: int = 80) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def list_emap_pins() -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM emap_pins ORDER BY camera_id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+
+def save_emap_pin(camera_id: int, x_norm: float, y_norm: float):
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO emap_pins (camera_id, x_norm, y_norm, updated_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(camera_id) DO UPDATE SET x_norm=excluded.x_norm, y_norm=excluded.y_norm, updated_at=excluded.updated_at""",
+            (camera_id, round(x_norm, 4), round(y_norm, 4), now),
+        )
+        conn.commit()
+
+
 def get_event(event_id: int) -> dict | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM security_events WHERE id = ?", (event_id,)).fetchone()
@@ -363,7 +428,7 @@ def list_recent_events(
     params: list = []
     if event_type and event_type != "all":
         if event_type == "alerts":
-            clauses.append("event_type IN ('stranger', 'spoofing', 'blacklist', 'loitering', 'fire_smoke', 'person_no_face')")
+            clauses.append("event_type IN ('stranger', 'spoofing', 'blacklist', 'loitering', 'fire_smoke', 'person_no_face', 'camera_tamper')")
         else:
             clauses.append("event_type = ?")
             params.append(event_type)

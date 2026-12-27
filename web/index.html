@@ -22,7 +22,7 @@
         </div>
         <div class="brand-text">
           <strong>ICTC GUARD</strong>
-          <span id="appVersionBadge">AI Surveillance v2.1.0</span>
+          <span id="appVersionBadge">AI Surveillance v2.2.0</span>
         </div>
       </div>
 
@@ -30,6 +30,10 @@
         <button class="nav-item active" data-view="live" onclick="switchView('live')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span>Giám sát trực tiếp</span>
+        </button>
+        <button class="nav-item" data-view="emap" onclick="switchView('emap')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+          <span>Sơ đồ Mặt bằng (E-Map)</span>
         </button>
         <button class="nav-item" data-view="events" onclick="switchView('events')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -57,6 +61,10 @@
             <span id="wsLabel">Real-time Connected</span>
           </div>
           <div class="engine-meta" id="engineMeta">Đang khởi tạo AI...</div>
+          <div class="license-pill-row">
+            <span id="sidebarLicBadge" class="pill pill-info">TRIAL</span>
+            <button class="btn-link" onclick="switchView('settings')">Bản quyền</button>
+          </div>
           <button class="btn-sm mt-8" style="width:100%;" onclick="checkAppUpdate()">Kiểm tra cập nhật (GitHub)</button>
         </div>
       </div>
@@ -134,6 +142,28 @@
             </div>
             <div id="liveTicker" class="ticker-list"></div>
           </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 1B: INTERACTIVE E-MAP -->
+      <section id="view-emap" class="view-section">
+        <div class="filter-bar">
+          <div class="toolbar-group">
+            <span class="toolbar-label">Chọn Camera để ghim lên sơ đồ:</span>
+            <select id="emapCamSelect" class="select-input"></select>
+            <span class="muted-text">(Click lên bản đồ để đặt vị trí Camera)</span>
+          </div>
+          <div class="toolbar-group">
+            <input type="file" id="emapFile" accept="image/*" style="display:none" onchange="uploadEmapFile(this)" />
+            <button class="btn btn-primary" onclick="document.getElementById('emapFile').click()">Tải ảnh sơ đồ mặt bằng</button>
+          </div>
+        </div>
+        <div class="card">
+          <div id="emapCanvas" class="emap-canvas" onclick="onEmapClick(event)">
+            <img id="emapImg" class="emap-img hidden" alt="Sơ đồ mặt bằng ICTC" />
+            <div id="emapEmpty" class="emap-empty">Chưa có sơ đồ mặt bằng. Bấm "Tải ảnh sơ đồ mặt bằng" để tải bản vẽ phòng/tầng của ICTC lên và ghim vị trí các Camera.</div>
+            <div id="emapPinsLayer" class="emap-pins-layer"></div>
+          </div>
         </div>
       </section>
 
@@ -298,6 +328,8 @@
               <label class="checkbox-row"><input type="checkbox" id="cfgSound" /> <span>Phát âm thanh cảnh báo tại máy trực</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgTts" /> <span>Bật giọng đọc tiếng Việt AI (edge-tts Nam Minh)</span></label>
               <label class="checkbox-row"><input type="checkbox" id="cfgPopup" /> <span>Bật Popup cảnh báo góc màn hình Windows (Desktop App)</span></label>
+            <label class="checkbox-row"><input type="checkbox" id="cfgClipRec" /> <span>Ghi hình Clip sự kiện 10s (Pre/Post-Roll MP4)</span></label>
+            <label class="checkbox-row"><input type="checkbox" id="cfgTamper" /> <span>Cảnh báo phá hoại / Che ống kính / Mất tín hiệu Camera</span></label>
             </div>
             <div class="form-grid mt-8">
               <div class="form-group">
@@ -389,6 +421,51 @@
               <button class="btn btn-primary" onclick="saveSettings()">Lưu toàn bộ cấu hình</button>
             </div>
           </div>
+
+          <!-- License Key & Activation -->
+          <div class="card">
+            <div class="panel-head">
+              <h3>Bản quyền Phần mềm (ICTC License Key)</h3>
+              <span id="licStatusPill" class="pill pill-info">TRIAL</span>
+            </div>
+            <div class="lic-info-grid">
+              <div><span class="muted-text">Mã máy (HWID):</span> <strong id="licHwid" style="font-family:var(--font-mono)">---</strong> <button class="btn-sm" onclick="copyHwid()">Copy</button></div>
+              <div><span class="muted-text">Gói hiện tại:</span> <strong id="licTierLabel">---</strong></div>
+              <div><span class="muted-text">Hiệu lực đến:</span> <strong id="licExpires">---</strong></div>
+              <div><span class="muted-text">Giới hạn Camera:</span> <strong id="licMaxCams">---</strong></div>
+            </div>
+            <div class="form-group mt-8">
+              <label>Nhập License Key (ICTC-PRO-... hoặc ICTC-ENT-...)</label>
+              <div class="toolbar-group">
+                <input type="text" id="licKeyInput" class="text-input" style="flex:1;font-family:var(--font-mono)" placeholder="ICTC-PRO-20271227-XXXXXXXX-YYYYYYYYYY" />
+                <button class="btn btn-primary" onclick="activateLicense()">Kích hoạt Key</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Auto-Start, Backup/Restore & Audit Log -->
+          <div class="card">
+            <div class="panel-head">
+              <h3>Hệ thống Windows, Sao lưu & Nhật ký Kiểm toán</h3>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="cfgAutostart" onchange="toggleAutostart(this.checked)" />
+              <span>Tự động khởi động ngầm cùng Windows khi mở máy</span>
+            </label>
+            <div class="toolbar-group mt-8">
+              <a class="btn btn-outline" href="/api/system/backup" download>Sao lưu dữ liệu (.ictcbackup)</a>
+              <input type="file" id="restoreFile" accept=".ictcbackup,.zip" style="display:none" onchange="uploadRestoreFile(this)" />
+              <button class="btn btn-outline" onclick="document.getElementById('restoreFile').click()">Khôi phục từ file sao lưu</button>
+            </div>
+            <hr class="sep" />
+            <h4 class="sub-head">Nhật ký Kiểm toán gần nhất (Audit Log)</h4>
+            <div class="audit-wrap">
+              <table class="data-table">
+                <thead><tr><th>Thời gian</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -443,7 +520,12 @@
       </div>
       <div class="evidence-body">
         <div class="evidence-media">
-          <img id="evModalSnap" class="ev-snap-lg" alt="Snapshot toàn cảnh" />
+          <div>
+            <img id="evModalSnap" class="ev-snap-lg" alt="Snapshot toàn cảnh" />
+            <div id="evClipWrap" class="hidden mt-8">
+              <video id="evModalVideo" class="ev-video-lg" controls playsinline></video>
+            </div>
+          </div>
           <div class="ev-side-meta">
             <img id="evModalCrop" class="ev-crop-lg" alt="Khuôn mặt phóng to" />
             <div id="evModalDetails" class="ev-meta-list"></div>
@@ -474,6 +556,27 @@
         <button class="btn btn-outline" onclick="markEventStatus('ignored')">Bỏ qua</button>
         <button class="btn btn-safe" onclick="markEventStatus('acknowledged')">Đánh dấu Đã xử lý</button>
         <button class="btn btn-outline" onclick="closeModal('evidenceModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Auto-Updater 1-Click -->
+  <div id="updateModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="updTitle">Kiểm tra Cập nhật Phiên bản mới</h3>
+        <button class="close-btn" onclick="closeModal('updateModal')" aria-label="Đóng">&times;</button>
+      </div>
+      <p id="updMessage" class="modal-desc"></p>
+      <pre id="updNotes" class="upd-notes hidden"></pre>
+      <div id="updProgressWrap" class="hidden mt-8">
+        <div class="progress-track"><div id="updProgressBar" class="progress-bar" style="width:0%"></div></div>
+        <div id="updProgressText" class="muted-text mt-6">Đang chuẩn bị...</div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnAutoInstall" class="btn btn-primary hidden" onclick="startAutoUpdate()">Tải & Cập nhật tự động</button>
+        <a id="btnOpenRelease" class="btn btn-outline hidden" target="_blank">Mở trang GitHub Release</a>
+        <button class="btn btn-outline" onclick="closeModal('updateModal')">Đóng</button>
       </div>
     </div>
   </div>

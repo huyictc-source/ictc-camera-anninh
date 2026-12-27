@@ -26,7 +26,10 @@ def build_alert_caption(
     ai_summary: str = "",
 ) -> str:
     now_str = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
-    if event_type == "fire_smoke":
+    if event_type == "camera_tamper":
+        title = "🛡️ CẢNH BÁO PHÁ HOẠI / MẤT TÍN HIỆU CAMERA — ICTC AI"
+        violation = f"{person_name}"
+    elif event_type == "fire_smoke":
         title = "🔥 CẢNH BÁO KHẨN CẤP: CHÁY / KHÓI SỚM — ICTC PCCC AI"
         violation = "Phát hiện dấu hiệu ngọn lửa hoặc khói bất thường tại khu vực giám sát!"
     elif event_type == "loitering":
@@ -173,8 +176,10 @@ def dispatch_alert_async(
     on_vlm_summary: Callable[[int, str], None] | None = None,
 ):
     def _worker():
-        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering")))
-        if event_type == "fire_smoke":
+        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering", "camera_tamper")))
+        if event_type == "camera_tamper":
+            speak_vietnamese_async(f"Cảnh báo khẩn, camera bị che khuất hoặc mất tín hiệu tại {camera_name}")
+        elif event_type == "fire_smoke":
             speak_vietnamese_async(f"Cảnh báo khẩn cấp, phát hiện dấu hiệu cháy hoặc khói tại {camera_name}")
         elif event_type == "loitering":
             speak_vietnamese_async(f"Cảnh báo, phát hiện đối tượng lảng vảng quá thời gian tại {camera_name}")

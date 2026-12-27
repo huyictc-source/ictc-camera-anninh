@@ -457,6 +457,38 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .toast.danger { border-left-color: var(--danger); }
 .toast.safe { border-left-color: var(--accent); }
 
+/* License, E-Map, Video Clip, Updater & Audit */
+.license-pill-row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.lic-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; }
+.audit-wrap { max-height: 210px; overflow-y: auto; }
+.ev-video-lg { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #000; }
+
+.emap-canvas {
+  position: relative; width: 100%; min-height: 460px;
+  background: #0b1222; border: 1px dashed var(--border-strong); border-radius: 10px;
+  overflow: hidden; cursor: crosshair; display: flex; align-items: center; justify-content: center;
+}
+.emap-img { width: 100%; height: auto; max-height: 620px; object-fit: contain; display: block; pointer-events: none; }
+.emap-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 30px; max-width: 440px; }
+.emap-pins-layer { position: absolute; inset: 0; pointer-events: none; }
+.emap-pin {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+  background: var(--surface); border: 2px solid var(--accent); color: var(--text);
+  padding: 4px 9px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+}
+.emap-pin.offline { border-color: var(--muted); opacity: 0.75; }
+.emap-pin.alert { border-color: var(--danger); background: #450a0a; animation: pulsePin 1s infinite; }
+@keyframes pulsePin { 0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.7); } 50% { box-shadow: 0 0 0 12px rgba(239,68,68,0); } }
+
+.upd-notes {
+  background: #0b1222; border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+  font-size: 12px; color: var(--muted); white-space: pre-wrap; max-height: 180px; overflow-y: auto;
+}
+.progress-track { width: 100%; height: 10px; background: #0b1222; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+.progress-bar { height: 100%; background: linear-gradient(90deg, #0284c7, #22c55e); transition: width 250ms ease; }
+
 @media (max-width: 1100px) {
   .live-layout, .analytics-panels, .settings-grid { grid-template-columns: 1fr; }
   .analytics-kpi-grid { grid-template-columns: repeat(2, 1fr); }
