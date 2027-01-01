@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai_pack import download_ai_pack_async, get_ai_pack_status
-from app.auth import get_session_role, is_pin_lock_enabled, require_admin, verify_and_login
+from app.auth import get_session_role, hash_pin, is_pin_lock_enabled, require_admin, verify_and_login
 from app.camera_manager import CameraManager
 from app.config import BASE_DIR, CLIPS_DIR, EMAP_DIR, KNOWN_FACES_DIR, SNAPSHOTS_DIR, WEB_DIR, settings
 from app.go2rtc_bridge import download_go2rtc_async, get_go2rtc_status, sync_and_start_go2rtc
@@ -250,7 +250,7 @@ def api_list_cameras():
     return camera_manager.status_list()
 
 
-@app.post("/api/cameras")
+@app.post("/api/cameras", dependencies=[Depends(require_admin)])
 def api_add_camera(payload: dict):
     lic = get_license_status()
     current_cams = list_cameras()
@@ -290,7 +290,7 @@ def api_delete_camera(camera_id: int):
     return {"ok": True}
 
 
-@app.post("/api/cameras/{camera_id}/roi")
+@app.post("/api/cameras/{camera_id}/roi", dependencies=[Depends(require_admin)])
 def api_save_camera_roi(camera_id: int, payload: dict):
     pts = payload.get("roi_polygon", [])
     if not isinstance(pts, list):
@@ -429,7 +429,7 @@ def api_delete_known(person_id: int):
     return {"ok": True}
 
 
-@app.post("/api/enroll")
+@app.post("/api/enroll", dependencies=[Depends(require_admin)])
 async def api_enroll(
     name: str = Form(...),
     role: str = Form("Nhân sự"),
@@ -528,7 +528,7 @@ def api_analyze_event_vlm(event_id: int):
     return {"ok": True, "ai_summary": result}
 
 
-@app.post("/api/events/{event_id}/enroll")
+@app.post("/api/events/{event_id}/enroll", dependencies=[Depends(require_admin)])
 def api_enroll_from_event(event_id: int, payload: dict):
     """1-Click dinh danh nguoi la tu anh bang chung thanh Nhan su / VIP / Blacklist."""
     ev = get_event(event_id)
@@ -622,17 +622,20 @@ def api_check_update():
     return check_github_update()
 
 
-@app.post("/api/update/download")
+@app.post("/api/update/download", dependencies=[Depends(require_admin)])
 def api_start_update_download(payload: dict):
     dl_url = (payload.get("download_url") or "").strip()
     if not dl_url:
         raise HTTPException(status_code=400, detail="Thiếu đường dẫn tải bản cập nhật.")
-    start_download_and_install_async(
-        download_url=dl_url,
-        asset_name=payload.get("asset_name", ""),
-        checksum_url=payload.get("checksum_url", ""),
-        launch_installer=bool(payload.get("launch_installer", True)),
-    )
+    try:
+        start_download_and_install_async(
+            download_url=dl_url,
+            asset_name=payload.get("asset_name", ""),
+            checksum_url=payload.get("checksum_url", ""),
+            launch_installer=bool(payload.get("launch_installer", True)),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     log_audit("AUTO_UPDATE", f"Bắt đầu tải bản cập nhật: {payload.get('asset_name', dl_url)}")
     return {"ok": True}
 
@@ -649,7 +652,7 @@ def api_get_license():
     return get_license_status()
 
 
-@app.post("/api/license/activate")
+@app.post("/api/license/activate", dependencies=[Depends(require_admin)])
 def api_activate_license(payload: dict):
     key = (payload.get("license_key") or "").strip()
     ok, res = activate_license_key(key)
@@ -674,7 +677,7 @@ def api_set_autostart(payload: dict):
     return {"ok": True, "enabled": enabled, "message": msg}
 
 
-@app.get("/api/system/backup")
+@app.get("/api/system/backup", dependencies=[Depends(require_admin)])
 def api_download_backup():
     raw = create_backup_bytes()
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
@@ -807,7 +810,7 @@ def api_ai_pack_status():
     return st
 
 
-@app.post("/api/ai-pack/download")
+@app.post("/api/ai-pack/download", dependencies=[Depends(require_admin)])
 def api_download_ai_pack():
     download_ai_pack_async(on_complete=vision_engine.reload_models)
     log_audit("DOWNLOAD_AI_PACK", "Bắt đầu tải gói AI Tăng tốc YuNet + SFace ONNX")
@@ -819,7 +822,7 @@ def api_go2rtc_status():
     return get_go2rtc_status()
 
 
-@app.post("/api/go2rtc/download")
+@app.post("/api/go2rtc/download", dependencies=[Depends(require_admin)])
 def api_go2rtc_download():
     download_go2rtc_async(list_cameras)
     log_audit("DOWNLOAD_GO2RTC", "Tải & kích hoạt go2rtc WebRTC Streaming Hub")
@@ -856,14 +859,23 @@ def api_auth_status(x_ictc_token: str | None = Header(default=None)):
 def api_auth_login(payload: dict):
     ok, res = verify_and_login(payload.get("pin", ""))
     if not ok:
-        raise HTTPException(status_code=401, detail=res.get("error", "Sai mã PIN!"))
+        code = 429 if res.get("locked_out") else 401
+        raise HTTPException(status_code=code, detail=res.get("error", "Sai mã PIN!"))
     log_audit("LOGIN", f"Đăng nhập vai trò {res['label']}", actor=res["label"], role=res["role"])
     return {"ok": True, **res}
 
 
-@app.get("/api/settings")
+SECRET_KEYS = ("ZALO_ACCESS_TOKEN", "TELEGRAM_BOT_TOKEN", "VLM_API_KEY", "ICTC_WEBHOOK_SECRET")
+SECRET_MASK = "••••••••"
+
+
+@app.get("/api/settings", dependencies=[Depends(require_admin)])
 def api_get_settings():
-    return settings.to_dict()
+    data = settings.to_dict()
+    for k in SECRET_KEYS:
+        if data.get(k):
+            data[k] = SECRET_MASK
+    return data
 
 
 @app.post("/api/settings", dependencies=[Depends(require_admin)])
@@ -872,7 +884,15 @@ def api_save_settings(payload: dict):
     old_name = settings.camera_name
     old_res = settings.camera_resolution
     old_fps = settings.camera_target_fps
-    settings.save_to_env(payload)
+    clean = dict(payload)
+    for k in SECRET_KEYS:
+        if clean.get(k) == SECRET_MASK:
+            clean.pop(k, None)
+    if clean.get("ADMIN_PIN") and not str(clean["ADMIN_PIN"]).startswith("pbkdf2$"):
+        clean["ADMIN_PIN"] = hash_pin(str(clean["ADMIN_PIN"]))
+    if clean.get("GUARD_PIN") and not str(clean["GUARD_PIN"]).startswith("pbkdf2$"):
+        clean["GUARD_PIN"] = hash_pin(str(clean["GUARD_PIN"]))
+    settings.save_to_env(clean)
     cams = list_cameras()
     if cams and (str(settings.camera_source) != old_src or settings.camera_name != old_name):
         update_camera(cams[0]["id"], {"source": str(settings.camera_source), "name": settings.camera_name})

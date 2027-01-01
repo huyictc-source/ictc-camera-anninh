@@ -31,6 +31,7 @@ Write-Host "[...] Dang bien dich ICTC_Camera_AnNinh.exe ..." -ForegroundColor Ye
     --add-data "web;web" `
     --add-data "assets;assets" `
     --collect-data cv2 `
+    --collect-binaries cv2 `
     --hidden-import "uvicorn.logging" `
     --hidden-import "uvicorn.loops" `
     --hidden-import "uvicorn.loops.auto" `

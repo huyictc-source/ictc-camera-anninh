@@ -24,6 +24,23 @@ const VIEW_TITLES = {
 let latestUpdateInfo = null;
 let authToken = localStorage.getItem("ictc_auth_token") || "";
 
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    ["enrollModal", "evidenceModal", "updateModal", "voiceModal"].forEach((id) => {
+      document.getElementById(id)?.classList.add("hidden");
+    });
+  }
+});
+
 const _origFetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
   if (typeof url === "string" && url.startsWith("/api/") && authToken) {
@@ -343,11 +360,11 @@ function renderLiveTicker() {
   box.innerHTML = top
     .map(
       (ev) => `
-      <div class="ticker-item ${ev.event_type || (ev.is_stranger ? "stranger" : "known")}" onclick="openEvidence(${ev.id})">
-        <img src="/snapshots/${ev.face_crop_file || ev.snapshot_file}" alt="Face" />
+      <div class="ticker-item ${escapeHtml(ev.event_type || (ev.is_stranger ? "stranger" : "known"))}" onclick="openEvidence(${Number(ev.id)})">
+        <img src="/snapshots/${encodeURIComponent(ev.face_crop_file || ev.snapshot_file || "")}" alt="Face" />
         <div class="ticker-info">
-          <strong>${ev.person_name} · ${ev.camera_name}</strong>
-          <span>${ev.created_at} · Khớp ${ev.similarity}%</span>
+          <strong>${escapeHtml(ev.person_name)} · ${escapeHtml(ev.camera_name)}</strong>
+          <span>${escapeHtml(ev.created_at)} · Khớp ${Number(ev.similarity || 0)}%</span>
         </div>
       </div>`
     )
@@ -363,19 +380,19 @@ function renderEventsGrid(list) {
   grid.innerHTML = list
     .map(
       (ev) => `
-      <div class="event-card ${ev.event_type || (ev.is_stranger ? "stranger" : "known")}" onclick="openEvidence(${ev.id})">
+      <div class="event-card ${escapeHtml(ev.event_type || (ev.is_stranger ? "stranger" : "known"))}" onclick="openEvidence(${Number(ev.id)})">
         <div class="event-top">
           ${_eventBadge(ev)}
-          <span class="pill pill-muted">${ev.status}</span>
+          <span class="pill pill-muted">${escapeHtml(ev.status)}</span>
         </div>
         <div class="event-imgs">
-          <img class="snap" src="/snapshots/${ev.snapshot_file}" alt="Snapshot" loading="lazy" />
-          <img class="crop" src="/snapshots/${ev.face_crop_file || ev.snapshot_file}" alt="Crop" loading="lazy" />
+          <img class="snap" src="/snapshots/${encodeURIComponent(ev.snapshot_file || "")}" alt="Snapshot" loading="lazy" />
+          <img class="crop" src="/snapshots/${encodeURIComponent(ev.face_crop_file || ev.snapshot_file || "")}" alt="Crop" loading="lazy" />
         </div>
-        ${ev.ai_summary ? `<div class="event-ai-snippet">${ev.ai_summary}</div>` : ""}
+        ${ev.ai_summary ? `<div class="event-ai-snippet">${escapeHtml(ev.ai_summary)}</div>` : ""}
         <div class="event-meta">
-          <span>${ev.camera_name} (#${ev.id})</span>
-          <span>${ev.created_at}</span>
+          <span>${escapeHtml(ev.camera_name)} (#${Number(ev.id)})</span>
+          <span>${escapeHtml(ev.created_at)}</span>
         </div>
       </div>`
     )
@@ -399,13 +416,13 @@ function openEvidence(eventId) {
     clipWrap.classList.add("hidden");
   }
   document.getElementById("evModalDetails").innerHTML = `
-    <div><strong>Đối tượng:</strong> ${ev.person_name}</div>
-    <div><strong>Loại sự kiện:</strong> ${ev.event_type}</div>
-    <div><strong>Thời gian:</strong> ${ev.created_at}</div>
-    <div><strong>Độ khớp khuôn mặt:</strong> ${ev.similarity}%</div>
-    <div><strong>Liveness Score:</strong> ${ev.liveness_score ?? 100}%</div>
-    <div><strong>Thời gian dừng:</strong> ${ev.dwell_seconds ?? 0} giây</div>
-    <div><strong>Trạng thái:</strong> ${ev.status}</div>
+    <div><strong>Đối tượng:</strong> ${escapeHtml(ev.person_name)}</div>
+    <div><strong>Loại sự kiện:</strong> ${escapeHtml(ev.event_type)}</div>
+    <div><strong>Thời gian:</strong> ${escapeHtml(ev.created_at)}</div>
+    <div><strong>Độ khớp khuôn mặt:</strong> ${Number(ev.similarity || 0)}%</div>
+    <div><strong>Liveness Score:</strong> ${Number(ev.liveness_score ?? 100)}%</div>
+    <div><strong>Thời gian dừng:</strong> ${Number(ev.dwell_seconds ?? 0)} giây</div>
+    <div><strong>Trạng thái:</strong> ${escapeHtml(ev.status)}</div>
   `;
   document.getElementById("evModalAiSummary").textContent =
     ev.ai_summary || "Chưa có mô tả AI Vision. Bấm nút bên trên để phân tích ngữ cảnh ảnh này.";
@@ -997,7 +1014,7 @@ async function loadAuditLogs() {
   const tb = document.getElementById("auditTableBody");
   if (!tb) return;
   tb.innerHTML = list.length
-    ? list.map((a) => `<tr><td style="font-family:var(--font-mono);font-size:11px">${a.created_at}</td><td><span class="pill pill-muted">${a.action}</span></td><td>${a.detail}</td></tr>`).join("")
+    ? list.map((a) => `<tr><td style="font-family:var(--font-mono);font-size:11px">${escapeHtml(a.created_at)}</td><td><span class="pill pill-muted">${escapeHtml(a.action)}</span></td><td>${escapeHtml(a.detail)}</td></tr>`).join("")
     : `<tr><td colspan="3" class="muted-text">Chưa có nhật ký kiểm toán.</td></tr>`;
 }
 

@@ -8,6 +8,14 @@ import requests
 from app.config import UPDATES_DIR
 from app.version import APP_VERSION, GITHUB_REPO
 
+ALLOWED_RELEASE_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
+ALLOWED_CHECKSUM_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
+
+
+def is_trusted_update_url(url: str) -> bool:
+    u = (url or "").strip()
+    return u.startswith(ALLOWED_RELEASE_PREFIX) and ".." not in u
+
 _update_state = {
     "status": "idle",  # idle | downloading | verifying | ready | installing | error
     "progress": 0,
@@ -134,6 +142,11 @@ def _fetch_expected_sha256(checksum_url: str, asset_name: str) -> str:
 
 
 def start_download_and_install_async(download_url: str, asset_name: str = "", checksum_url: str = "", launch_installer: bool = True):
+    if not is_trusted_update_url(download_url):
+        raise ValueError("URL cập nhật không thuộc máy chủ phát hành chính thức của ICTC.")
+    if checksum_url and not is_trusted_update_url(checksum_url):
+        raise ValueError("URL checksum không hợp lệ.")
+
     def _worker():
         fname = asset_name or download_url.rstrip("/").split("/")[-1] or "ICTC_Update_Setup.exe"
         dest = UPDATES_DIR / fname
@@ -171,6 +184,12 @@ def start_download_and_install_async(download_url: str, asset_name: str = "", ch
 
             expected = _fetch_expected_sha256(checksum_url, fname)
             actual = sha.hexdigest().lower()
+            if launch_installer and fname.lower().endswith(".exe") and not expected:
+                dest.unlink(missing_ok=True)
+                with _update_lock:
+                    _update_state["status"] = "error"
+                    _update_state["message"] = "Thiếu chữ ký SHA-256 (checksums.txt) — hủy cài đặt tự động để đảm bảo an toàn."
+                return
             if expected and expected != actual:
                 dest.unlink(missing_ok=True)
                 with _update_lock:

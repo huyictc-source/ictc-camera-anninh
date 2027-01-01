@@ -16,7 +16,7 @@ load_dotenv(ENV_PATH)
 
 
 def _resolve_data_dir() -> Path:
-    """
+    r"""
     Uu tien thu muc du lieu tren may do nguoi dung cau hinh (DATA_DIR trong .env).
     - Khi chay ban cai dat (.exe): mac dinh luu tai Documents\ICTC_Camera_Data de nguoi dung de mo/sao luu
       va tach biet hoan toan voi thu muc cai dat chuong trinh.
@@ -84,9 +84,9 @@ class Settings:
         self.loitering_seconds = int(os.getenv("LOITERING_SECONDS", "15"))
         self.fire_smoke_enabled = _as_bool(os.getenv("FIRE_SMOKE_ENABLED"), True)
 
-        # Behavior & Workplace Compliance AI (v3.1.0)
+        # Behavior & Workplace Compliance AI (v3.2.0)
         self.fall_detection_enabled = _as_bool(os.getenv("FALL_DETECTION_ENABLED"), True)
-        self.fall_confirm_seconds = float(os.getenv("FALL_CONFIRM_SECONDS", "2.5"))
+        self.fall_confirm_seconds = float(os.getenv("FALL_CONFIRM_SECONDS", "4.0"))
         self.pet_detection_enabled = _as_bool(os.getenv("PET_DETECTION_ENABLED"), True)
         self.phone_usage_enabled = _as_bool(os.getenv("PHONE_USAGE_ENABLED"), True)
         self.phone_alert_seconds = int(os.getenv("PHONE_ALERT_SECONDS", "10"))

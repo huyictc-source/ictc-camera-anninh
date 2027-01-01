@@ -1,5 +1,15 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [3.2.0] - 2027-01-01
+### Hardening Bảo mật P0, Sửa triệt để AI Ngất xỉu 3 Pha & Bộ Kiểm thử Hồi quy (`pytest`)
+- **Sửa triệt để lỗi báo giả Ngất xỉu trên Webcam (`app/behavior_ai.py`)**: Xóa bỏ hoàn toàn nhánh đoán mò theo tọa độ khuôn mặt đứng thẳng (`fy_norm > 0.78`), chuyển sang **Máy trạng thái 3 Pha (`3-Phase Pose State Machine`)** có bộ lọc bán thân Anti-Webcam Guard (`0%` báo giả khi đứng/ngồi trước webcam) và tính chuyển động cục bộ theo từng vùng người.
+- **Vá toàn diện Bảo mật P0**:
+  - Whitelist cứng URL tải cập nhật từ máy chủ phát hành chính thức + bắt buộc xác thực `SHA-256` + khóa `require_admin` cho `/api/update/download`.
+  - Gắn `require_admin` cho toàn bộ API nhạy cảm (`/api/settings`, `/api/system/backup`, `/api/cameras`, `/api/cameras/{id}/roi`, `/api/enroll`, `/api/license/activate`), che mặt nạ token/API Key khi trả về giao diện.
+  - Băm mã PIN bằng `PBKDF2-HMAC-SHA256`, chống dò mật khẩu (khóa 60s sau 5 lần sai) + phiên tự hết hạn sau 12 giờ.
+  - Bổ sung `escapeHtml()` chống Stored XSS trên toàn bộ giao diện và phím `Escape` đóng modal nhanh.
+- **Tối ưu hiệu năng & Kiểm thử tự động**: Cache JPEG bytes theo từng khung hình cho đa tab xem cùng lúc; bổ sung bộ kiểm thử hồi quy tự động `tests/` (`pytest`).
+
 ## [3.1.1] - 2026-12-27
 ### Tinh chỉnh Giao diện & Trải nghiệm Cập nhật
 - **Ẩn chữ GitHub hoàn toàn trên giao diện**: Tự động kiểm tra bản mới ngầm khi khởi động; chỉ hiển thị nút nổi bật **`Có phiên bản mới vX.Y.Z · Cập nhật`** khi thực sự có bản phát hành mới — click vào để cập nhật tự động 1-Click.

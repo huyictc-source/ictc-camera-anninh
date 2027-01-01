@@ -90,6 +90,8 @@ class CameraWorker:
         self._latest_detections: list[dict] = []
         self._ai_frame_seq = 0
         self._capture_seq = 0
+        self._cached_jpeg_seq = -1
+        self._cached_jpeg_bytes = b""
 
         self.last_alert_by_track: dict[str, float] = {}
         self.last_known_log_by_name: dict[str, float] = {}
@@ -521,10 +523,18 @@ class CameraWorker:
 
     def get_jpeg_bytes(self) -> bytes:
         with self.lock:
+            if self._capture_seq > 0 and self._capture_seq == self._cached_jpeg_seq and self._cached_jpeg_bytes:
+                return self._cached_jpeg_bytes
             target = self.hud_frame if self.hud_frame is not None else self._make_placeholder_frame()
+            seq = self._capture_seq
         q = max(60, min(98, settings.stream_jpeg_quality))
         ok, buf = cv2.imencode(".jpg", target, [int(cv2.IMWRITE_JPEG_QUALITY), q])
-        return buf.tobytes() if ok else b""
+        jpg = buf.tobytes() if ok else b""
+        if jpg:
+            with self.lock:
+                self._cached_jpeg_seq = seq
+                self._cached_jpeg_bytes = jpg
+        return jpg
 
     def get_raw_frame(self) -> np.ndarray | None:
         with self.lock:
