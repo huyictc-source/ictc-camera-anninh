@@ -43,6 +43,7 @@ Write-Host "[...] Dang bien dich ICTC_Camera_AnNinh.exe ..." -ForegroundColor Ye
     --hidden-import "uvicorn.lifespan" `
     --hidden-import "uvicorn.lifespan.on" `
     --hidden-import "pystray._win32" `
+    --hidden-import "serial.tools.list_ports" `
     desktop_app.py
 
 Copy-Item ".env.example" "dist\ICTC_Camera_AnNinh\.env.example" -Force

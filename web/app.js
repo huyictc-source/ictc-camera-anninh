@@ -15,6 +15,7 @@ const state = {
 const VIEW_TITLES = {
   live: "Trung tâm Giám sát Trực tiếp",
   emap: "Sơ đồ Mặt bằng Trực quan (E-Map)",
+  wificsi: "Radar Sóng Wi-Fi (ESP32-S3 CSI & Sensor Fusion)",
   events: "Sự kiện & Bằng chứng An ninh",
   identities: "Hồ sơ Định danh Khuôn mặt",
   attendance: "Chấm công & Điểm danh Tự động ICTC",
@@ -76,6 +77,10 @@ function switchView(view) {
   document.getElementById("pageTitle").textContent = VIEW_TITLES[view] || "ICTC Guard";
 
   if (view === "emap") loadEmap();
+  if (view === "wificsi") {
+    refreshCsiPorts();
+    loadWifiCsiStatus();
+  }
   if (view === "events") loadEvents();
   if (view === "identities") loadKnownPersons();
   if (view === "attendance") loadAttendance();
@@ -335,6 +340,8 @@ async function loadEvents() {
 }
 
 function _eventBadge(ev) {
+  if (ev.event_type === "tamper_fusion") return `<span class="pill pill-danger">PHÁ HOẠI + WI-FI FUSION</span>`;
+  if (ev.event_type === "wifi_csi_motion") return `<span class="pill pill-info">RADAR SÓNG WI-FI</span>`;
   if (ev.event_type === "fall_detected") return `<span class="pill pill-danger">NGẤT XỈU / TÉ NGÃ</span>`;
   if (ev.event_type === "pet_detected") return `<span class="pill pill-info">THÚ NUÔI</span>`;
   if (ev.event_type === "phone_usage") return `<span class="pill pill-warn">DÙNG ĐIỆN THOẠI</span>`;
@@ -1234,6 +1241,115 @@ async function submitPinLogin() {
   showToast(`Đã đăng nhập: ${d.label}`, "safe");
 }
 
+// ================= V3.3.0: WI-FI CSI RADAR =================
+async function refreshCsiPorts() {
+  try {
+    const d = await fetch("/api/wifi-csi/ports").then((r) => r.json());
+    const sel = document.getElementById("csiPortSel");
+    if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">-- Chọn cổng COM --</option>` +
+      (d.ports || []).map((p) => `<option value="${escapeHtml(p.device)}">${escapeHtml(p.device)} (${escapeHtml(p.description)})</option>`).join("");
+    if (cur) sel.value = cur;
+  } catch (_) {}
+}
+
+async function loadWifiCsiStatus() {
+  if (state.view !== "wificsi") return;
+  try {
+    const d = await fetch("/api/wifi-csi/status").then((r) => r.json());
+    const stateMap = {
+      OFFLINE: "NGOẠI TUYẾN",
+      EMPTY: "PHÒNG TRỐNG",
+      OCCUPIED_STILL: "CÓ NGƯỜI (TĨNH)",
+      ACTIVE_MOTION: "CHUYỂN ĐỘNG MẠNH",
+    };
+    document.getElementById("csiStateVal").textContent = stateMap[d.presence_state] || d.presence_state;
+    const card = document.getElementById("csiStateCard");
+    card.className = `stat-card ${d.presence_state === "ACTIVE_MOTION" ? "danger" : d.presence_state === "OCCUPIED_STILL" ? "warn" : d.presence_state === "EMPTY" ? "safe" : ""}`;
+    document.getElementById("csiIndexVal").textContent = Number(d.motion_index || 0).toFixed(2);
+    document.getElementById("csiOccVal").textContent = d.occupancy_estimate || "0 người";
+    document.getElementById("csiMetaVal").textContent = `${d.rssi} dBm · ${d.packet_count} gói`;
+    document.getElementById("csiModeSel").value = d.mode || "off";
+    if (d.com_port) document.getElementById("csiPortSel").value = d.com_port;
+    document.getElementById("csiAlertChk").checked = Boolean(d.alert_enabled);
+
+    const errEl = document.getElementById("csiErrorLine");
+    if (d.calibrating_seconds_left > 0) {
+      errEl.textContent = `Đang hiệu chuẩn nền phòng trống... còn ${d.calibrating_seconds_left} giây (vui lòng giữ phòng không có người).`;
+    } else if (d.error) {
+      errEl.textContent = `Trạng thái: ${d.error}`;
+    } else {
+      errEl.textContent = `Baseline phòng trống: σ = ${d.baseline_std} · Node kết nối: ${(d.nodes || []).join(", ") || "Chưa có"}`;
+    }
+
+    // Ve bieu do song SVG
+    const svg = document.getElementById("csiWaveSvg");
+    const hist = d.history || [];
+    const maxY = Math.max(6.0, ...hist.map((h) => h.motion_index || 0));
+    const y16 = (180 - (1.6 / maxY) * 160).toFixed(1);
+    const y32 = (180 - (3.2 / maxY) * 160).toFixed(1);
+    let poly = "";
+    if (hist.length >= 2) {
+      const pts = hist
+        .map((h, i) => {
+          const x = ((i / (hist.length - 1)) * 590 + 5).toFixed(1);
+          const y = (180 - (Math.min(maxY, h.motion_index) / maxY) * 160).toFixed(1);
+          return `${x},${y}`;
+        })
+        .join(" ");
+      poly = `<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="${pts}" />`;
+    }
+    svg.innerHTML = `
+      <line x1="0" y1="${y16}" x2="600" y2="${y16}" stroke="#f59e0b" stroke-dasharray="4 4" stroke-width="1" />
+      <line x1="0" y1="${y32}" x2="600" y2="${y32}" stroke="#ef4444" stroke-dasharray="4 4" stroke-width="1" />
+      ${poly}
+    `;
+  } catch (_) {}
+}
+
+async function applyWifiCsiConfig() {
+  const payload = {
+    mode: document.getElementById("csiModeSel").value,
+    com_port: document.getElementById("csiPortSel").value,
+    alert_enabled: document.getElementById("csiAlertChk").checked,
+  };
+  const res = await fetch("/api/wifi-csi/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return showToast(err.detail || "Cần quyền Admin để cấu hình Wi-Fi CSI!", "danger");
+  }
+  showToast(`Đã áp dụng chế độ Radar Wi-Fi CSI: ${payload.mode.toUpperCase()}`, "safe");
+  loadWifiCsiStatus();
+}
+
+async function setCsiSim(scenario) {
+  document.getElementById("csiModeSel").value = "simulator";
+  await fetch("/api/wifi-csi/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "simulator", sim_scenario: scenario }),
+  });
+  showToast(`Đã chuyển kịch bản giả lập sóng Wi-Fi: ${scenario}`, "info");
+  loadWifiCsiStatus();
+}
+
+async function calibrateWifiCsi() {
+  const res = await fetch("/api/wifi-csi/calibrate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ seconds: 10 }),
+  });
+  if (res.ok) {
+    showToast("Đang hiệu chuẩn nền phòng trống trong 10 giây...", "info");
+    loadWifiCsiStatus();
+  }
+}
+
 // ================= INIT =================
 checkAuthState();
 connectWebSocket();
@@ -1243,5 +1359,6 @@ loadEvents();
 loadAnalytics();
 silentCheckUpdate();
 setInterval(loadStatus, 5000);
+setInterval(loadWifiCsiStatus, 1000);
 setInterval(loadAnalytics, 20000);
 setInterval(silentCheckUpdate, 1800000);

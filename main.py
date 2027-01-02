@@ -35,6 +35,7 @@ from app.system_tools import (
 from app.tts_engine import speak_vietnamese_async
 from app.updater import check_github_update, get_update_progress, start_download_and_install_async
 from app.version import APP_VERSION
+from app.wifi_csi import WiFiCSIEngine, list_serial_ports
 from app.database import (
     add_camera,
     add_known_person,
@@ -145,6 +146,11 @@ def _on_vlm_summary_ready(event_id: int, summary: str):
 
 
 def _on_camera_event(ev: dict):
+    # Sensor Fusion: Camera bi che ong kinh / mat tin hieu + Song Wi-Fi CSI dang co nguoi di chuyen -> Bao dong do!
+    if ev.get("event_type") == "camera_tamper" and wifi_csi.is_active_motion():
+        ev["event_type"] = "tamper_fusion"
+        ev["person_name"] = f"{ev['person_name']} + Sóng Wi-Fi có người ({wifi_csi.occupancy_estimate})"
+
     # 1. Dispatch external alerts (Zalo, Telegram, TTS, VLM, ICTC Webhook)
     if ev.get("is_stranger") and ev.get("notify"):
         dispatch_alert_async(
@@ -190,6 +196,49 @@ def _on_camera_event(ev: dict):
                 pass
 
 
+def _on_wifi_csi_alert(payload: dict):
+    worker = camera_manager.get_worker(None)
+    cam_name = worker.name if worker else settings.camera_name
+    cid = worker.camera_id if worker else 1
+    snap = worker.get_hud_frame() if worker else np.zeros((360, 640, 3), dtype=np.uint8)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    snap_name = f"wificsi_{stamp}.jpg"
+    snap_path = SNAPSHOTS_DIR / snap_name
+    cv2.imwrite(str(snap_path), snap, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+
+    label = f"Sóng Wi-Fi CSI (Index {payload['motion_index']} · {payload['occupancy_estimate']})"
+    event_id = log_security_event(
+        track_id=88,
+        camera_name=cam_name,
+        person_name=label,
+        is_stranger=True,
+        similarity=min(0.99, payload["motion_index"] / 10.0),
+        snapshot_file=snap_name,
+        face_crop_file=snap_name,
+        notified_channels="Zalo/Telegram/TTS",
+        camera_id=cid,
+        event_type="wifi_csi_motion",
+        liveness_score=1.0,
+    )
+    _on_camera_event({
+        "event_id": event_id,
+        "camera_id": cid,
+        "camera_name": cam_name,
+        "track_id": 88,
+        "person_name": label,
+        "event_type": "wifi_csi_motion",
+        "is_stranger": True,
+        "similarity": round(min(99.0, payload["motion_index"] * 10.0), 1),
+        "liveness_score": 100.0,
+        "snapshot_file": snap_name,
+        "face_crop_file": snap_name,
+        "snapshot_path": snap_path,
+        "face_crop_path": snap_path,
+        "notify": True,
+    })
+
+
+wifi_csi = WiFiCSIEngine(on_motion_alert=_on_wifi_csi_alert)
 camera_manager = CameraManager(vision_engine, on_event=_on_camera_event)
 
 # Lang nghe phan hoi 2 chieu Telegram neu bat
@@ -364,6 +413,7 @@ def api_status():
         "today_strangers": summary["today_strangers"],
         "today_known": summary["today_known"],
         "known_total": summary["known_total"],
+        "wifi_csi_state": wifi_csi.get_status()["presence_state"],
     }
 
 
@@ -863,6 +913,67 @@ def api_auth_login(payload: dict):
         raise HTTPException(status_code=code, detail=res.get("error", "Sai mã PIN!"))
     log_audit("LOGIN", f"Đăng nhập vai trò {res['label']}", actor=res["label"], role=res["role"])
     return {"ok": True, **res}
+
+
+# ================= V3.3.0: WI-FI CSI RADAR & SENSOR FUSION =================
+
+@app.get("/api/wifi-csi/status")
+def api_wifi_csi_status():
+    return wifi_csi.get_status()
+
+
+@app.get("/api/wifi-csi/ports")
+def api_wifi_csi_ports():
+    return {"ports": list_serial_ports()}
+
+
+@app.post("/api/wifi-csi/config", dependencies=[Depends(require_admin)])
+def api_wifi_csi_config(payload: dict):
+    mode = payload.get("mode")
+    com_port = payload.get("com_port")
+    sim_scenario = payload.get("sim_scenario")
+    alert_enabled = payload.get("alert_enabled")
+
+    wifi_csi.configure(mode=mode, com_port=com_port, sim_scenario=sim_scenario)
+    env_updates = {}
+    if mode in ("off", "serial", "webhook", "simulator"):
+        env_updates["WIFI_CSI_MODE"] = mode
+    if com_port is not None:
+        env_updates["WIFI_CSI_COM_PORT"] = str(com_port).strip()
+    if alert_enabled is not None:
+        env_updates["WIFI_CSI_ALERT_ENABLED"] = bool(alert_enabled)
+    if env_updates:
+        settings.save_to_env(env_updates)
+    log_audit("WIFI_CSI_CONFIG", f"Cấu hình Radar Wi-Fi CSI: mode={wifi_csi.mode}, port={wifi_csi.com_port}")
+    return {"ok": True, "status": wifi_csi.get_status()}
+
+
+@app.post("/api/wifi-csi/calibrate", dependencies=[Depends(require_admin)])
+def api_wifi_csi_calibrate(payload: dict | None = None):
+    secs = int((payload or {}).get("seconds", 10))
+    wifi_csi.start_calibration(seconds=secs)
+    log_audit("WIFI_CSI_CALIBRATE", f"Bắt đầu hiệu chuẩn nền phòng trống Wi-Fi CSI ({secs}s)")
+    return {"ok": True, "seconds": secs}
+
+
+@app.post("/api/wifi-csi/ingest")
+def api_wifi_csi_ingest(payload: dict):
+    """Nhan goi CSI_DATA hoac mang amplitudes tu mach ESP32-S3 qua mang LAN."""
+    node_id = str(payload.get("node_id") or "esp32-lan").strip()
+    raw_line = payload.get("csi_line")
+    if raw_line:
+        ok = wifi_csi.ingest_raw_line(str(raw_line), node_id=node_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail="Chuỗi CSI_DATA không hợp lệ.")
+        return {"ok": True, "state": wifi_csi.presence_state, "motion_index": wifi_csi.motion_index}
+
+    amps = payload.get("amplitudes")
+    if isinstance(amps, list) and len(amps) >= 8:
+        arr = np.array([float(x) for x in amps], dtype=np.float32)
+        wifi_csi.ingest_amplitudes(arr, rssi=int(payload.get("rssi", -55)), node_id=node_id)
+        return {"ok": True, "state": wifi_csi.presence_state, "motion_index": wifi_csi.motion_index}
+
+    raise HTTPException(status_code=400, detail="Thiếu trường csi_line hoặc amplitudes (>= 8 phần tử).")
 
 
 SECRET_KEYS = ("ZALO_ACCESS_TOKEN", "TELEGRAM_BOT_TOKEN", "VLM_API_KEY", "ICTC_WEBHOOK_SECRET")

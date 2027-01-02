@@ -26,7 +26,13 @@ def build_alert_caption(
     ai_summary: str = "",
 ) -> str:
     now_str = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
-    if event_type == "fall_detected":
+    if event_type == "tamper_fusion":
+        title = "🚨 BÁO ĐỘNG ĐỎ (SENSOR FUSION): PHÁ HOẠI CAMERA + PHÁT HIỆN NGƯỜI BẰNG SÓNG WI-FI — ICTC AI"
+        violation = f"{person_name} — Xác thực chéo 2 tầng (Camera + Sóng Wi-Fi CSI)!"
+    elif event_type == "wifi_csi_motion":
+        title = "📡 CẢNH BÁO SÓNG WI-FI CSI (GÓC KHUẤT / PHÒNG TỐI) — ICTC AI"
+        violation = f"Radar Wi-Fi phát hiện chuyển động: {person_name}"
+    elif event_type == "fall_detected":
         title = "🚑 CẢNH BÁO Y TẾ KHẨN CẤP: NGƯỜI NGẤT XỈU / TÉ NGÃ — ICTC AI"
         violation = f"{person_name} — Đề nghị hỗ trợ y tế ngay lập tức!"
     elif event_type == "pet_detected":
@@ -191,8 +197,12 @@ def dispatch_alert_async(
     on_vlm_summary: Callable[[int, str], None] | None = None,
 ):
     def _worker():
-        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering", "camera_tamper", "fall_detected")))
-        if event_type == "fall_detected":
+        play_windows_alert_sound(siren=(event_type in ("blacklist", "fire_smoke", "loitering", "camera_tamper", "fall_detected", "tamper_fusion")))
+        if event_type == "tamper_fusion":
+            speak_vietnamese_async(f"Báo động đỏ khẩn cấp, phát hiện phá hoại camera kèm người đang di chuyển qua sóng wi fi tại {camera_name}")
+        elif event_type == "wifi_csi_motion":
+            speak_vietnamese_async(f"Cảnh báo sóng wi fi phát hiện có người di chuyển ở khu vực góc khuất {camera_name}")
+        elif event_type == "fall_detected":
             speak_vietnamese_async(f"Cảnh báo khẩn cấp, phát hiện có người ngất xỉu hoặc té ngã tại {camera_name}, đề nghị hỗ trợ ngay")
         elif event_type == "pet_detected":
             speak_vietnamese_async(f"Thông báo, phát hiện thú nuôi tại {camera_name}")

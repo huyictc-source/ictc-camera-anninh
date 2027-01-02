@@ -1,5 +1,14 @@
 # Changelog — ICTC Camera An Ninh AI
 
+## [3.3.0] - 2027-01-02
+### Cảm biến Sóng Wi-Fi CSI (ESP32-S3 Radar) & Sensor Fusion với Camera AI
+- **Engine xử lý sóng Wi-Fi CSI (`app/wifi_csi.py`)**: Hỗ trợ đọc trực tiếp gói `CSI_DATA` chuẩn Espressif qua cổng **USB Serial (COM, 921600 baud)**, qua **HTTP Webhook LAN (`POST /api/wifi-csi/ingest`)**, và **Chế độ Giả lập Demo** (4 kịch bản: Phòng trống / 1 người ngồi / Di chuyển / Nhiều người) để kiểm thử ngay trên Windows.
+- **Sensor Fusion 2 tầng (Camera AI + Sóng Wi-Fi)**:
+  - Khi Camera bị che ống kính / mất tín hiệu (`camera_tamper`) ĐỒNG THỜI sóng Wi-Fi ghi nhận người di chuyển → nâng cấp **Báo động đỏ `tamper_fusion`** kèm còi & giọng đọc Nam Minh.
+  - Phát hiện chuyển động ở góc khuất / phòng tắt đèn qua sóng Wi-Fi (`wifi_csi_motion`).
+- **Giao diện Radar Sóng Wi-Fi (CSI)**: Biểu đồ sóng dao động thời gian thực (SVG Waveform), chỉ số `Motion Index`, ước lượng mật độ người, nút **Hiệu chuẩn nền phòng trống (10s)** và chọn cổng COM.
+- **Tặng kèm Firmware mẫu ESP32-S3**: `tools/esp32_csi_firmware/ictc_wifi_csi_node.ino`.
+
 ## [3.2.0] - 2027-01-01
 ### Hardening Bảo mật P0, Sửa triệt để AI Ngất xỉu 3 Pha & Bộ Kiểm thử Hồi quy (`pytest`)
 - **Sửa triệt để lỗi báo giả Ngất xỉu trên Webcam (`app/behavior_ai.py`)**: Xóa bỏ hoàn toàn nhánh đoán mò theo tọa độ khuôn mặt đứng thẳng (`fy_norm > 0.78`), chuyển sang **Máy trạng thái 3 Pha (`3-Phase Pose State Machine`)** có bộ lọc bán thân Anti-Webcam Guard (`0%` báo giả khi đứng/ngồi trước webcam) và tính chuyển động cục bộ theo từng vùng người.

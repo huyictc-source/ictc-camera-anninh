@@ -124,6 +124,11 @@ class Settings:
         self.tts_voice = os.getenv("TTS_VOICE", "vi-VN-NamMinhNeural").strip()
         self.desktop_popup_enabled = _as_bool(os.getenv("DESKTOP_POPUP_ENABLED"), True)
 
+        # Wi-Fi Sensing (ESP32-S3 CSI Radar & Sensor Fusion)
+        self.wifi_csi_mode = os.getenv("WIFI_CSI_MODE", "off").strip().lower()  # off | serial | webhook | simulator
+        self.wifi_csi_com_port = os.getenv("WIFI_CSI_COM_PORT", "").strip()
+        self.wifi_csi_alert_enabled = _as_bool(os.getenv("WIFI_CSI_ALERT_ENABLED"), False)
+
         # Storage Retention, PRO VMS, RBAC, Attendance & Server
         self.clip_recording_enabled = _as_bool(os.getenv("CLIP_RECORDING_ENABLED"), True)
         self.tamper_alert_enabled = _as_bool(os.getenv("TAMPER_ALERT_ENABLED"), True)
@@ -184,6 +189,9 @@ class Settings:
             "TTS_ENABLED": self.tts_enabled,
             "TTS_VOICE": self.tts_voice,
             "DESKTOP_POPUP_ENABLED": self.desktop_popup_enabled,
+            "WIFI_CSI_MODE": self.wifi_csi_mode,
+            "WIFI_CSI_COM_PORT": self.wifi_csi_com_port,
+            "WIFI_CSI_ALERT_ENABLED": self.wifi_csi_alert_enabled,
             "CLIP_RECORDING_ENABLED": self.clip_recording_enabled,
             "TAMPER_ALERT_ENABLED": self.tamper_alert_enabled,
             "ATTENDANCE_ENABLED": self.attendance_enabled,
